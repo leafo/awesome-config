@@ -1,0 +1,213 @@
+-- Named project desktops for awesome 4.3
+--
+-- Project desktops are extra tags created on demand, after the standard
+-- ones. The taglist only shows a project desktop while it's selected; the
+-- rest are listed in a dropdown. Their names are saved in an X property on
+-- the root window so they survive `awesome.restart()`.
+
+local awful = require("awful")
+local gears = require("gears")
+local wibox = require("wibox")
+
+local desktops = {}
+
+local XPROP = "_LEAF_DESKTOPS"
+awesome.register_xproperty(XPROP, "string")
+
+local CLOSE_PREFIX = "✕ close "
+
+local is_project = setmetatable({}, { __mode = "k" })
+local config = {}
+local more_widgets = {}
+
+local function primary()
+    return screen.primary or screen[1]
+end
+
+local function find(name)
+    for _, t in ipairs(primary().tags) do
+        if t.name == name then return t end
+    end
+end
+
+local function projects()
+    local list = {}
+    for _, t in ipairs(primary().tags) do
+        if is_project[t] then
+            table.insert(list, t)
+        end
+    end
+    return list
+end
+
+local function save()
+    local names = {}
+    for _, t in ipairs(projects()) do
+        table.insert(names, t.name)
+    end
+    awesome.set_xproperty(XPROP, table.concat(names, "\n"))
+end
+
+local function update_more()
+    local n = #projects()
+    for _, w in ipairs(more_widgets) do
+        w.label:set_text(" ▾ " .. n .. " ")
+        w.widget.visible = n > 0
+    end
+end
+
+local function add(name)
+    local t = awful.tag.add(name, {
+        screen = primary(),
+        layout = awful.layout.layouts[1],
+    })
+    is_project[t] = true
+    return t
+end
+
+-- Go to the desktop called `name`, creating a project desktop if needed.
+function desktops.go(name)
+    name = name and name:match("^%s*(.-)%s*$")
+    if not name or name == "" then return end
+    local t = find(name)
+    if not t then
+        t = add(name)
+        save()
+        update_more()
+    end
+    t:view_only()
+    return t
+end
+
+-- Close project desktop `t`; its windows move to the fallback desktop.
+function desktops.close(t)
+    if not (t and is_project[t]) then return end
+    local fallback = find(config.fallback) or primary().tags[1]
+    if t:delete(fallback, true) then
+        is_project[t] = nil
+        fallback:view_only()
+        save()
+        update_more()
+    end
+end
+
+-- Taglist filter: standard desktops, plus a project desktop while selected.
+function desktops.taglist_filter(t)
+    return not is_project[t] or t.selected
+end
+
+-- Run dmenu over `items`, calling `cb` with the chosen line.
+local function dmenu(prompt, items, cb)
+    local quoted = {}
+    for _, item in ipairs(items) do
+        table.insert(quoted, "'" .. item:gsub("'", "'\\''") .. "'")
+    end
+    local cmd = "printf '%s\\n' " .. table.concat(quoted, " ")
+        .. " | " .. config.dmenu .. " -p '" .. prompt .. "'"
+    awful.spawn.easy_async_with_shell(cmd, function(stdout)
+        local choice = stdout:gsub("\n$", "")
+        if choice ~= "" then cb(choice) end
+    end)
+end
+
+local function desktop_names()
+    local names = {}
+    for _, t in ipairs(primary().tags) do
+        table.insert(names, t.name)
+    end
+    return names
+end
+
+-- Pick a desktop to go to. Typing a new name creates it. When on a project
+-- desktop, the list also offers to close it.
+function desktops.picker()
+    local items = desktop_names()
+    local current = primary().selected_tag
+    if current and is_project[current] then
+        table.insert(items, CLOSE_PREFIX .. current.name)
+    end
+    dmenu("Desktop:", items, function(choice)
+        if current and choice == CLOSE_PREFIX .. current.name then
+            desktops.close(current)
+        else
+            desktops.go(choice)
+        end
+    end)
+end
+
+-- Pick a desktop to send the focused window to, and follow it there.
+function desktops.move_picker()
+    local c = client.focus
+    if not c then return end
+    dmenu("Move window to:", desktop_names(), function(choice)
+        if not c.valid then return end
+        local t = desktops.go(choice)
+        if t then
+            c:move_to_tag(t)
+            client.focus = c
+            c:raise()
+        end
+    end)
+end
+
+-- Ask for a name in the screen's prompt box and create that desktop.
+function desktops.prompt_new()
+    local s = awful.screen.focused()
+    awful.prompt.run {
+        prompt = "New desktop: ",
+        textbox = s.mypromptbox.widget,
+        exe_callback = desktops.go,
+    }
+end
+
+-- The "▾ N" button that lists project desktops in a dropdown.
+function desktops.more_widget()
+    local label = wibox.widget.textbox()
+    local widget = wibox.widget {
+        label,
+        widget = wibox.container.background,
+    }
+    local menu
+
+    widget:buttons(gears.table.join(
+        awful.button({}, 1, function()
+            if menu and menu.wibox.visible then
+                menu:hide()
+                menu = nil
+                return
+            end
+            local items = {}
+            for _, t in ipairs(projects()) do
+                table.insert(items, {
+                    gears.string.xml_escape(t.name) .. " (" .. #t:clients() .. ")",
+                    function() t:view_only() end,
+                })
+            end
+            menu = awful.menu({ items = items, theme = { width = 250 } })
+            menu:show()
+        end)
+    ))
+
+    table.insert(more_widgets, { label = label, widget = widget })
+    update_more()
+    return widget
+end
+
+-- Call after the standard tags exist and before windows are managed.
+-- `opts.dmenu` is the dmenu command, `opts.fallback` the desktop that
+-- windows of a closed project desktop move to.
+function desktops.setup(opts)
+    config = opts
+
+    local saved = awesome.get_xproperty(XPROP)
+    if saved and saved ~= "" then
+        for name in saved:gmatch("[^\n]+") do
+            if not find(name) then
+                add(name)
+            end
+        end
+    end
+    update_more()
+end
+
+return desktops

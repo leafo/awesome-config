@@ -16,6 +16,7 @@ unpack = unpack or table.unpack
 -- custom widgets
 local status = require("leaf.status")
 local tabs = require("leaf.tabs")
+local desktops = require("leaf.desktops")
 
 local hotkeys_popup = require("awful.hotkeys_popup").widget
 
@@ -130,8 +131,10 @@ local mymainmenu = awful.menu({
     items = {
         { "awesome", myawesomemenu, beautiful.awesome_icon },
         { "terminal", terminal },
-        { "thunar", "thunar" }
-    }
+        { "thunar", "thunar" },
+        { "new desktop…", function() desktops.prompt_new() end }
+    },
+    theme = { width = 160 }
 })
 
 -- awesome logo on top left of screen
@@ -229,7 +232,7 @@ awful.screen.connect_for_each_screen(function(s)
                            awful.button({ }, 4, function () awful.layout.inc( 1) end),
                            awful.button({ }, 5, function () awful.layout.inc(-1) end)))
     -- Create a taglist widget
-    s.mytaglist = awful.widget.taglist(s, awful.widget.taglist.filter.all, taglist_buttons)
+    s.mytaglist = awful.widget.taglist(s, desktops.taglist_filter, taglist_buttons)
 
     -- Create a tasklist widget
     s.mytasklist = awful.widget.tasklist(s, awful.widget.tasklist.filter.currenttags, tasklist_buttons)
@@ -244,6 +247,7 @@ awful.screen.connect_for_each_screen(function(s)
             layout = wibox.layout.fixed.horizontal,
             mylauncher,
             s.mytaglist,
+            desktops.more_widget(),
             s.mypromptbox,
         },
         s.mytasklist, -- Middle widget
@@ -261,6 +265,12 @@ awful.screen.connect_for_each_screen(function(s)
     }
 end)
 -- }}}
+
+-- project desktops (leaf/desktops.lua), restored before windows are managed
+desktops.setup {
+    dmenu = "dmenu -i -l 20 " .. dmenu_colors(),
+    fallback = "dev",
+}
 
 
 -- {{{ Mouse bindings
@@ -385,6 +395,16 @@ local globalkeys = gears.table.join(
           description = "restore minimized",
           group = "client"
       }),
+
+    awful.key({ modkey }, "p", desktops.picker, {
+        description = "go to / create / close desktop",
+        group = "tag"
+    }),
+
+    awful.key({ modkey, "Shift" }, "p", desktops.move_picker, {
+        description = "move window to desktop",
+        group = "tag"
+    }),
 
     -- Prompt
     awful.key({ modkey }, "r", function ()
