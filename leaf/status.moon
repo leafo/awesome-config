@@ -4,7 +4,7 @@ awful = require "awful"
 gears = require "gears"
 naughty = require "naughty"
 
-local selfwatch_text
+local selfwatch_text, battery_text
 
 make_selfwatch_textbox = (timeout=60) ->
   return selfwatch_text if selfwatch_text
@@ -37,4 +37,44 @@ make_selfwatch_textbox = (timeout=60) ->
   selfwatch_text = w
   w
 
-{ :make_selfwatch_textbox }
+make_battery_textbox = (timeout=30) ->
+  return battery_text if battery_text
+
+  w = textbox!
+
+  read_file = (path) ->
+    f = io.open path
+    return nil unless f
+    contents = f\read "*a"
+    f\close!
+    contents and contents\match "[^%s]+"
+
+  base = "/sys/class/power_supply/BATT"
+
+  refresh_battery = ->
+    capacity = tonumber read_file "#{base}/capacity"
+    status = read_file "#{base}/status"
+
+    unless capacity
+      w\set_markup ""
+      return
+
+    color = if capacity <= 15
+      "#F00060"
+    elseif capacity <= 30
+      "#E8D33A"
+    else
+      "#B7CE42"
+
+    icon = if status == "Charging" then "+" else ""
+    w\set_markup "<span color='#{color}'>#{icon}#{capacity}%</span> "
+
+  with gears.timer(:timeout)
+    \connect_signal "timeout", refresh_battery
+    \start!
+    \emit_signal "timeout"
+
+  battery_text = w
+  w
+
+{ :make_selfwatch_textbox, :make_battery_textbox }
