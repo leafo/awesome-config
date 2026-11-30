@@ -120,12 +120,20 @@ local function desktop_names()
     return names
 end
 
+-- The selected project desktop, or nil when on a standard one.
+function desktops.current_project()
+    local t = primary().selected_tag
+    if t and is_project[t] then
+        return t
+    end
+end
+
 -- Pick a desktop to go to. Typing a new name creates it. When on a project
 -- desktop, the list also offers to close it.
 function desktops.picker()
     local items = desktop_names()
-    local current = primary().selected_tag
-    if current and is_project[current] then
+    local current = desktops.current_project()
+    if current then
         table.insert(items, CLOSE_PREFIX .. current.name)
     end
     dmenu("Desktop:", items, function(choice)

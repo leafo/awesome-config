@@ -207,6 +207,25 @@ local mymainmenu = awful.menu({
     theme = { width = 160 }
 })
 
+-- The main menu is built once, so add or drop the "close desktop" entry each
+-- time it opens to match the desktop it's opened on.
+local close_desktop_item
+local main_menu_show = mymainmenu.show
+function mymainmenu:show(...)
+    if close_desktop_item then
+        self:delete(close_desktop_item)
+        close_desktop_item = nil
+    end
+    local t = desktops.current_project()
+    if t then
+        close_desktop_item = self:add({
+            "close desktop " .. t.name,
+            function() desktops.close(t) end,
+        })
+    end
+    return main_menu_show(self, ...)
+end
+
 -- awesome logo on top left of screen
 local mylauncher = awful.widget.launcher({
     image = beautiful.awesome_icon,
