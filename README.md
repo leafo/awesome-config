@@ -27,9 +27,9 @@ Windows can be stacked into tabs to combine many windows into one virtual window
 
 ## Desktops
 
-Named project desktops can be created on demand, alongside the numbered tags. They live on the primary monitor only. The taglist only shows a project desktop while it's selected. Their names survive `awesome.restart()`.
+Beyond the numbered tags, you can create named spillover desktops on demand. They stay out of the taglist and are reached from the `▾ N` button in the bar.
 
-- `Mod+P` pick a desktop to go to, typing a name that doesn't exist creates it. On a project desktop the list also offers to close it
+- `Mod+P` pick a desktop to go to, typing a name that doesn't exist creates it. On a spillover desktop the list also offers to close it
 - `Mod+Shift+P` move the focused window to a desktop and follow it
-- Click the `▾ N` button in the bar to list the project desktops, right-click an empty one in the list to close it
+- Click the `▾ N` button to list the spillover desktops, right-click an empty one to close it
 - Right-click the desktop and pick "new desktop…" to name a new one

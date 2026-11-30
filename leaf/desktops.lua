@@ -5,9 +5,10 @@
 -- rest are listed in a dropdown. Their names are saved in an X property on
 -- the root window so they survive `awesome.restart()`.
 --
--- Project desktops live only on the primary screen. Its bar is the only one
--- with the dropdown, and switching to a desktop from another screen moves
--- focus to the primary.
+-- Project desktops live together on one "home" screen: the primary when the
+-- first one is created, after that wherever they actually are. They stay put
+-- if the primary changes and only move when their screen is unplugged. The
+-- dropdown is on the home screen's bar, so they can't become unreachable.
 
 local awful = require("awful")
 local gears = require("gears")
@@ -30,20 +31,40 @@ local function primary()
     return screen.primary or screen[1]
 end
 
+local function projects()
+    local list = {}
+    for s in screen do
+        for _, t in ipairs(s.tags) do
+            if is_project[t] then
+                table.insert(list, t)
+            end
+        end
+    end
+    return list
+end
+
+-- The screen holding the project desktops, or the primary when there are none.
+local function home()
+    local t = projects()[1]
+    return t and t.screen or primary()
+end
+
+-- Project desktops are matched on any screen; standard ones on the home screen.
 local function find(name)
-    for _, t in ipairs(primary().tags) do
+    for _, t in ipairs(projects()) do
+        if t.name == name then return t end
+    end
+    for _, t in ipairs(home().tags) do
         if t.name == name then return t end
     end
 end
 
-local function projects()
-    local list = {}
-    for _, t in ipairs(primary().tags) do
-        if is_project[t] then
-            table.insert(list, t)
-        end
+-- View `t` and move focus to its screen if it's elsewhere.
+local function show(t)
+    t:view_only()
+    if awful.screen.focused() ~= t.screen then
+        awful.screen.focus(t.screen)
     end
-    return list
 end
 
 local function save()
@@ -55,16 +76,20 @@ local function save()
 end
 
 local function update_more()
-    local n = #projects()
+    local list = projects()
+    local holds = {}
+    for _, t in ipairs(list) do
+        holds[t.screen] = true
+    end
     for _, w in ipairs(more_widgets) do
-        w.label:set_text(" ▾ " .. n .. " ")
-        w.widget.visible = n > 0 and w.screen == primary()
+        w.label:set_text(" ▾ " .. #list .. " ")
+        w.widget.visible = holds[w.screen] or false
     end
 end
 
 local function add(name, layout)
     local t = awful.tag.add(name, {
-        screen = primary(),
+        screen = home(),
         layout = layout or awful.layout.layouts[1],
     })
     is_project[t] = true
@@ -78,22 +103,23 @@ function desktops.go(name)
     local t = find(name)
     if not t then
         -- New desktops inherit the layout of the one currently visible.
-        local current = primary().selected_tag
+        local current = home().selected_tag
         t = add(name, current and current.layout)
         save()
         update_more()
     end
-    t:view_only()
-    if awful.screen.focused() ~= primary() then
-        awful.screen.focus(primary())
-    end
+    show(t)
     return t
 end
 
 -- Close project desktop `t`; its windows move to the fallback desktop.
 function desktops.close(t)
     if not (t and is_project[t]) then return end
-    local fallback = find(config.fallback) or primary().tags[1]
+    local fallback
+    for _, ft in ipairs(t.screen.tags) do
+        if ft.name == config.fallback then fallback = ft end
+    end
+    fallback = fallback or t.screen.tags[1]
     local was_selected = t.selected
     if t:delete(fallback, true) then
         is_project[t] = nil
@@ -126,7 +152,7 @@ end
 
 local function desktop_names()
     local names = {}
-    for _, t in ipairs(primary().tags) do
+    for _, t in ipairs(home().tags) do
         table.insert(names, t.name)
     end
     return names
@@ -134,7 +160,7 @@ end
 
 -- All desktops, standard and project, in taglist order.
 function desktops.list()
-    return primary().tags
+    return home().tags
 end
 
 -- Menu label for a desktop; the selected one is marked. Terminus is
@@ -152,11 +178,10 @@ function desktops.move_client(c, t)
     c:raise()
 end
 
--- The selected project desktop, or nil when on a standard one. With `s`, also
--- nil unless `s` is the primary screen.
+-- The project desktop selected on screen `s` (default: the home screen), or
+-- nil when it's showing a standard one.
 function desktops.current_project(s)
-    if s and s ~= primary() then return end
-    local t = primary().selected_tag
+    local t = (s or home()).selected_tag
     if t and is_project[t] then
         return t
     end
@@ -246,7 +271,7 @@ function desktops.more_widget(s)
             for _, t in ipairs(tags) do
                 table.insert(items, {
                     desktops.menu_label(t, " (" .. #t:clients() .. ")"),
-                    function() t:view_only() end,
+                    function() show(t) end,
                 })
             end
             menu = awful.menu({ items = items })
@@ -283,7 +308,37 @@ function desktops.setup(opts)
         end
     end
     update_more()
-    screen.connect_signal("primary_changed", update_more)
+
+    tag.connect_signal("property::screen", update_more)
+
+    -- When a screen is unplugged awful deletes any tag that no handler moves
+    -- off it, so rescue project desktops, preferring the primary.
+    local rescued = {}
+    tag.connect_signal("request::screen", function(t)
+        if not is_project[t] then return end
+        local target = primary()
+        if target == t.screen then
+            for s in screen do
+                if s ~= t.screen then target = s break end
+            end
+        end
+        if target ~= t.screen then
+            t.screen = target
+            table.insert(rescued, t)
+        end
+    end)
+    -- Moving a selected tag makes awful restore the old screen's tag history,
+    -- which can re-select tags that already moved and leave the new screen
+    -- showing two desktops. Deselect them once the whole batch has moved.
+    screen.connect_signal("removed", function()
+        gears.timer.delayed_call(function()
+            for _, t in ipairs(rescued) do
+                t.selected = false
+            end
+            rescued = {}
+            update_more()
+        end)
+    end)
 end
 
 return desktops
