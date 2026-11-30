@@ -4,6 +4,10 @@
 -- ones. The taglist only shows a project desktop while it's selected; the
 -- rest are listed in a dropdown. Their names are saved in an X property on
 -- the root window so they survive `awesome.restart()`.
+--
+-- Project desktops live only on the primary screen. Its bar is the only one
+-- with the dropdown, and switching to a desktop from another screen moves
+-- focus to the primary.
 
 local awful = require("awful")
 local gears = require("gears")
@@ -54,7 +58,7 @@ local function update_more()
     local n = #projects()
     for _, w in ipairs(more_widgets) do
         w.label:set_text(" ▾ " .. n .. " ")
-        w.widget.visible = n > 0
+        w.widget.visible = n > 0 and w.screen == primary()
     end
 end
 
@@ -80,6 +84,9 @@ function desktops.go(name)
         update_more()
     end
     t:view_only()
+    if awful.screen.focused() ~= primary() then
+        awful.screen.focus(primary())
+    end
     return t
 end
 
@@ -145,8 +152,10 @@ function desktops.move_client(c, t)
     c:raise()
 end
 
--- The selected project desktop, or nil when on a standard one.
-function desktops.current_project()
+-- The selected project desktop, or nil when on a standard one. With `s`, also
+-- nil unless `s` is the primary screen.
+function desktops.current_project(s)
+    if s and s ~= primary() then return end
     local t = primary().selected_tag
     if t and is_project[t] then
         return t
@@ -217,7 +226,7 @@ function desktops.prompt_new()
 end
 
 -- The "▾ N" button that lists project desktops in a dropdown.
-function desktops.more_widget()
+function desktops.more_widget(s)
     local label = wibox.widget.textbox()
     local widget = wibox.widget {
         label,
@@ -254,7 +263,7 @@ function desktops.more_widget()
         end)
     ))
 
-    table.insert(more_widgets, { label = label, widget = widget })
+    table.insert(more_widgets, { label = label, widget = widget, screen = s })
     update_more()
     return widget
 end
@@ -274,6 +283,7 @@ function desktops.setup(opts)
         end
     end
     update_more()
+    screen.connect_signal("primary_changed", update_more)
 end
 
 return desktops

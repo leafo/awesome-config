@@ -216,7 +216,7 @@ function mymainmenu:show(...)
         self:delete(close_desktop_item)
         close_desktop_item = nil
     end
-    local t = desktops.current_project()
+    local t = desktops.current_project(awful.screen.focused())
     if t then
         close_desktop_item = self:add({
             "close desktop '" .. t.name .. "'",
@@ -368,7 +368,7 @@ awful.screen.connect_for_each_screen(function(s)
             layout = wibox.layout.fixed.horizontal,
             mylauncher,
             s.mytaglist,
-            desktops.more_widget(),
+            desktops.more_widget(s),
             s.mypromptbox,
         },
         s.mytasklist, -- Middle widget
