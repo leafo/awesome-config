@@ -3,7 +3,8 @@
 -- Project desktops are extra tags created on demand, after the standard
 -- ones. The taglist only shows a project desktop while it's selected; the
 -- rest are listed in a dropdown. Their names are saved in an X property on
--- the root window so they survive `awesome.restart()`.
+-- the root window, along with each one's layout, so they survive
+-- `awesome.restart()`.
 --
 -- Project desktops live together on one "home" screen: the primary when the
 -- first one is created, after that wherever they actually are. They stay put
@@ -67,12 +68,20 @@ local function show(t)
     end
 end
 
+-- One "name\tlayout" line per desktop; layouts are stored by name.
 local function save()
-    local names = {}
+    local lines = {}
     for _, t in ipairs(projects()) do
-        table.insert(names, t.name)
+        local layout = t.layout and t.layout.name or ""
+        table.insert(lines, t.name .. "\t" .. layout)
     end
-    awesome.set_xproperty(XPROP, table.concat(names, "\n"))
+    awesome.set_xproperty(XPROP, table.concat(lines, "\n"))
+end
+
+local function layout_named(name)
+    for _, l in ipairs(awful.layout.layouts) do
+        if l.name == name then return l end
+    end
 end
 
 local function update_more()
@@ -301,13 +310,20 @@ function desktops.setup(opts)
 
     local saved = awesome.get_xproperty(XPROP)
     if saved and saved ~= "" then
-        for name in saved:gmatch("[^\n]+") do
+        for line in saved:gmatch("[^\n]+") do
+            -- Lines saved before layouts were stored are just the name.
+            local name, layout = line:match("^(.*)\t([^\t]*)$")
+            name = name or line
             if not find(name) then
-                add(name)
+                add(name, layout_named(layout))
             end
         end
     end
     update_more()
+
+    tag.connect_signal("property::layout", function(t)
+        if is_project[t] then save() end
+    end)
 
     tag.connect_signal("property::screen", update_more)
 
