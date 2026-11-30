@@ -11,6 +11,9 @@ local tabs = require("leaf.tabs")
 
 local switcher = {}
 
+-- Closes the open switcher, if any.
+local close_active
+
 local function listable(c)
     return c.valid and c.type ~= "desktop" and c.type ~= "dock"
 end
@@ -202,7 +205,12 @@ local function bracket(row, color, w)
     return widget
 end
 
+function switcher.hide()
+    if close_active then close_active() end
+end
+
 function switcher.show()
+    if close_active then return end
     local s = awful.screen.focused()
     local row_h = beautiful.menu_height
     local pad = math.floor(row_h / 3)
@@ -213,6 +221,7 @@ function switcher.show()
 
     local prompt_box = wibox.widget.textbox()
     local list = wibox.layout.fixed.vertical()
+    local list_area = wibox.container.margin(list, 0, 0, pad / 2, pad)
     local popup = awful.popup {
         widget = {
             {
@@ -223,12 +232,7 @@ function switcher.show()
                     color = dim,
                     widget = wibox.widget.separator,
                 },
-                {
-                    list,
-                    top = pad / 2,
-                    bottom = pad,
-                    widget = wibox.container.margin,
-                },
+                list_area,
                 layout = wibox.layout.fixed.vertical,
             },
             forced_width = width,
@@ -272,6 +276,7 @@ function switcher.show()
     end
 
     local lines = {}
+    local pick, move
 
     local function index_of_selected()
         for i, l in ipairs(lines) do
@@ -378,6 +383,7 @@ function switcher.show()
                     bg = is_sel and beautiful.bg_focus or nil,
                     widget = wibox.container.background,
                 }
+                w:buttons(awful.button({}, 1, function() pick(c) end))
             end
             list:add(w)
         end
@@ -398,7 +404,7 @@ function switcher.show()
         render()
     end
 
-    local function move(step)
+    function move(step)
         local windows = {}
         for _, l in ipairs(lines) do
             if l.kind == "window" then table.insert(windows, l.row.client) end
@@ -431,8 +437,46 @@ function switcher.show()
         client.connect_signal(sig, live)
     end
 
+    -- awful.prompt keeps its keygrabber private, so catch it as the prompt
+    -- starts it; a mouse pick has to stop it to end the prompt.
+    local grabber
+    local function close()
+        if closed then return end
+        closed = true
+        close_active = nil
+        -- stop(nil) would stop whichever grabber is on top, not ours.
+        if grabber then awful.keygrabber.stop(grabber) end
+        for _, sig in ipairs(live_signals) do
+            client.disconnect_signal(sig, live)
+        end
+        popup.visible = false
+        focus_border.release(popup)
+    end
+    close_active = close
+
+    -- The jump is deferred past close so an error in jump_to can't leave the
+    -- popup up. jump_to switches desktop and screen, unminimizes, and emits
+    -- request::activate, which leaf.tabs uses to bring a background tab to
+    -- the front.
+    function pick(c)
+        close()
+        gears.timer.delayed_call(function()
+            if c and c.valid then c:jump_to() end
+        end)
+    end
+
+    list_area:buttons(gears.table.join(
+        awful.button({}, 4, function() move(-1) end),
+        awful.button({}, 5, function() move(1) end)
+    ))
+
     refresh(false)
 
+    local run = awful.keygrabber.run
+    awful.keygrabber.run = function(g)
+        grabber = g
+        return run(g)
+    end
     awful.prompt.run {
         prompt = "Window: ",
         textbox = prompt_box,
@@ -457,25 +501,10 @@ function switcher.show()
             end
             return true
         end,
-        exe_callback = function()
-            local c = selected
-            -- Deferred past done_callback so an error in jump_to can't leave
-            -- the popup up. jump_to switches desktop and screen, unminimizes,
-            -- and emits request::activate, which leaf.tabs uses to bring a
-            -- background tab to the front.
-            gears.timer.delayed_call(function()
-                if c and c.valid then c:jump_to() end
-            end)
-        end,
-        done_callback = function()
-            closed = true
-            for _, sig in ipairs(live_signals) do
-                client.disconnect_signal(sig, live)
-            end
-            popup.visible = false
-            focus_border.release(popup)
-        end,
+        exe_callback = function() pick(selected) end,
+        done_callback = close,
     }
+    awful.keygrabber.run = run
 end
 
 return switcher

@@ -76,12 +76,14 @@ local function hide_open_menu()
     if open_menu then
         open_menu:hide()
     end
+    switcher.hide()
 end
 
 -- A wibar's own button::press fires before its widgets' handlers, so hiding
 -- right away would make the launcher and tasklist menu toggles reopen the
 -- menu they were meant to close. Let the widgets act first.
 local function hide_open_menu_after_widgets()
+    switcher.hide()
     local m = open_menu
     if not m then return end
     gears.timer.delayed_call(function()
