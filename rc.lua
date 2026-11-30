@@ -58,6 +58,7 @@ function awful.menu.show(self, ...)
         if open_menu and open_menu ~= self then
             open_menu:hide()
         end
+        switcher.hide()
         open_menu = self
         focus_border.grab(self)
     end
@@ -708,6 +709,9 @@ end)
 
 -- Enable sloppy focus
 client.connect_signal("mouse::enter", function(c)
+    -- An open menu or switcher holds the keyboard, so hovering doesn't take
+    -- focus from it; any focus change while one is open closes it instead.
+    if focus_border.held() then return end
     if awful.layout.get(c.screen) ~= awful.layout.suit.magnifier
         and awful.client.focus.filter(c) then
         client.focus = c
@@ -715,5 +719,6 @@ client.connect_signal("mouse::enter", function(c)
 end)
 
 client.connect_signal("focus", focus_border.update)
+client.connect_signal("focus", hide_open_menu)
 client.connect_signal("unfocus", function(c) c.border_color = beautiful.border_normal end)
 -- }}}

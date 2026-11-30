@@ -18,6 +18,11 @@ function focus_border.update(c)
     end
 end
 
+-- Whether a menu or popup currently holds the keyboard.
+function focus_border.held()
+    return next(holders) ~= nil
+end
+
 function focus_border.grab(holder)
     holders[holder] = true
     focus_border.update()
