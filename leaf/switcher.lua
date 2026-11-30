@@ -14,6 +14,14 @@ local switcher = {}
 -- Closes the open switcher, if any.
 local close_active
 
+local class_widths = {}
+local measure_box = wibox.widget.textbox()
+
+-- The popup, its widgets and the row slots are built on first use and kept
+-- for later opens: creating and first-painting a new popup was most of the
+-- cost of opening.
+local ui
+
 local function listable(c)
     return c.valid and c.type ~= "desktop" and c.type ~= "dock"
 end
@@ -187,6 +195,7 @@ local function filter(groups, terms)
     return out
 end
 
+-- Reads `row` at draw time, so a reused slot only needs a redraw.
 local function bracket(row, color, w)
     local widget = wibox.widget.base.make_widget()
     function widget:fit(_, _, h) return w, h end
@@ -219,41 +228,56 @@ function switcher.show()
     local width = math.floor(s.workarea.width / 2)
     local max_lines = math.floor(s.workarea.height * 0.7 / row_h)
 
-    local prompt_box = wibox.widget.textbox()
-    local list = wibox.layout.fixed.vertical()
-    local list_area = wibox.container.margin(list, 0, 0, pad / 2, pad)
-    local popup = awful.popup {
-        widget = {
+    if not ui then
+        ui = { slots = {} }
+        ui.prompt_box = wibox.widget.textbox()
+        ui.list = wibox.layout.fixed.vertical()
+        ui.list_area = wibox.container.margin(ui.list, 0, 0, pad / 2, pad)
+        ui.list_area:buttons(gears.table.join(
+            awful.button({}, 4, function() ui.move(-1) end),
+            awful.button({}, 5, function() ui.move(1) end)
+        ))
+        ui.frame = wibox.widget {
             {
-                { prompt_box, margins = pad, widget = wibox.container.margin },
+                { ui.prompt_box, margins = pad, widget = wibox.container.margin },
                 {
                     orientation = "horizontal",
                     forced_height = 1,
                     color = dim,
                     widget = wibox.widget.separator,
                 },
-                list_area,
+                ui.list_area,
                 layout = wibox.layout.fixed.vertical,
             },
-            forced_width = width,
             widget = wibox.container.constraint,
-        },
-        screen = s,
-        placement = awful.placement.centered,
-        ontop = true,
-        visible = true,
-        bg = beautiful.menu_bg_normal or beautiful.bg_normal,
-        fg = beautiful.menu_fg_normal or beautiful.fg_normal,
-        border_width = beautiful.menu_border_width,
-        border_color = beautiful.menu_border_color,
-    }
-    focus_border.grab(popup)
+        }
+        ui.popup = awful.popup {
+            widget = ui.frame,
+            screen = s,
+            placement = awful.placement.centered,
+            ontop = true,
+            visible = false,
+            bg = beautiful.menu_bg_normal or beautiful.bg_normal,
+            fg = beautiful.menu_fg_normal or beautiful.fg_normal,
+            border_width = beautiful.menu_border_width,
+            border_color = beautiful.menu_border_color,
+        }
+    end
+    local popup, prompt_box, list, slots = ui.popup, ui.prompt_box, ui.list, ui.slots
+    ui.frame.forced_width = width
+    popup.screen = s
 
     local class_w = 0
-    local measure = wibox.widget.textbox()
     for _, c in ipairs(client.get()) do
-        measure.text = c.class or ""
-        class_w = math.max(class_w, (measure:get_preferred_size(s)))
+        local class = c.class or ""
+        local key = s.dpi .. ":" .. class
+        if not class_widths[key] then
+            -- This box is made at load time, before the theme sets its font.
+            measure_box.font = beautiful.font
+            measure_box.text = class
+            class_widths[key] = measure_box:get_preferred_size(s)
+        end
+        class_w = math.max(class_w, class_widths[key])
     end
 
     local multi = screen.count() > 1
@@ -292,6 +316,119 @@ function switcher.show()
         end
     end
 
+    -- Rows are a pool of slots refilled in place. Widget setters skip
+    -- unchanged values, so an arrow move only redraws the two rows whose
+    -- highlight changed.
+
+    local function new_slot()
+        local slot = {}
+        slot.screen_label = wibox.widget.textbox()
+        slot.screen_w = wibox.widget {
+            slot.screen_label,
+            {
+                {
+                    orientation = "horizontal",
+                    thickness = 1,
+                    color = dim,
+                    widget = wibox.widget.separator,
+                },
+                left = pad,
+                widget = wibox.container.margin,
+            },
+            nil,
+            layout = wibox.layout.align.horizontal,
+        }
+        slot.desktop_name = wibox.widget.textbox()
+        slot.desktop_layout = wibox.widget.textbox()
+        slot.desktop_w = wibox.widget {
+            slot.desktop_name,
+            nil,
+            slot.desktop_layout,
+            layout = wibox.layout.align.horizontal,
+        }
+        slot.icon = awful.widget.clienticon()
+        slot.icon.forced_width = row_h - 8
+        slot.icon.forced_height = row_h - 8
+        slot.class = wibox.widget.textbox()
+        slot.class.forced_width = class_w
+        slot.bracket = bracket(slot, accent, pad + 8)
+        slot.title = wibox.widget.textbox()
+        slot.title.ellipsize = "end"
+        slot.window_w = wibox.widget {
+            { slot.icon, valign = "center", widget = wibox.container.place },
+            slot.class,
+            slot.bracket,
+            slot.title,
+            spacing = pad,
+            layout = wibox.layout.fixed.horizontal,
+        }
+        slot.margin = wibox.container.margin(nil, 0, pad)
+        slot.bg = wibox.container.background(slot.margin)
+        slot.bg.forced_height = row_h
+        slot.bg:buttons(awful.button({}, 1, function()
+            if slot.client then ui.pick(slot.client) end
+        end))
+        return slot
+    end
+
+    local function set(obj, key, value)
+        if obj[key] ~= value then obj[key] = value end
+    end
+
+    local function show_kind(slot, kind, widget, left)
+        if slot.kind ~= kind then
+            slot.kind = kind
+            slot.margin.widget = widget
+        end
+        set(slot.margin, "left", left)
+    end
+
+    local function fill(slot, l, terms, indent)
+        if l.kind == "screen" then
+            show_kind(slot, "screen", slot.screen_w, pad)
+            slot.client = nil
+            slot.screen_label.markup = '<span foreground="' .. dim .. '">'
+                .. gears.string.xml_escape(screen_name(l.screen):upper()) .. "</span>"
+            slot.bg_color = nil
+        elseif l.kind == "desktop" then
+            show_kind(slot, "desktop", slot.desktop_w, multi and indent or pad)
+            slot.client = nil
+            slot.desktop_name.markup = "<b>" .. markup(l.tag.name, terms, accent) .. "</b>"
+            slot.desktop_layout.markup = '<span foreground="' .. dim .. '">'
+                .. gears.string.xml_escape(l.tag.layout and l.tag.layout.name or "")
+                .. "</span>"
+            slot.bg_color = nil
+        else
+            local row = l.row
+            local c = row.client
+            local is_sel = c == selected
+            local fg = is_sel and beautiful.fg_focus
+                or (c.minimized and dim)
+                or beautiful.fg_normal
+            local class_fg = is_sel and beautiful.fg_focus or dim
+            local title = (c.name or ""):gsub("[\r\n]", " ")
+            show_kind(slot, "window", slot.window_w, indent + pad)
+            set(slot.class, "forced_width", class_w)
+            slot.client = c
+            slot.icon.client = c
+            slot.class.markup = '<span foreground="' .. class_fg .. '">'
+                .. markup(c.class or "", terms, accent) .. "</span>"
+            slot.title.markup = '<span foreground="' .. fg .. '">'
+                .. markup(title, terms, accent) .. "</span>"
+            if slot.stack ~= row.stack or slot.front ~= row.front then
+                slot.stack, slot.front = row.stack, row.front
+                slot.bracket:emit_signal("widget::redraw_needed")
+            end
+            slot.bg_color = is_sel and beautiful.bg_focus or nil
+        end
+        -- background's getter returns a pattern, not the color string, so
+        -- track what was applied instead of comparing against it.
+        if slot.applied_bg ~= slot.bg_color then
+            slot.applied_bg = slot.bg_color
+            slot.bg.bg = slot.bg_color
+        end
+    end
+
     local function render()
         local terms = terms_of(query)
         local indent = multi and row_h or math.floor(row_h / 2)
@@ -299,93 +436,20 @@ function switcher.show()
         if sel <= scroll then scroll = math.max(0, sel - 2) end
         if sel > scroll + max_lines then scroll = sel - max_lines end
 
-        list:reset()
+        local n = 0
         for i = scroll + 1, math.min(#lines, scroll + max_lines) do
-            local l = lines[i]
-            local w
-            if l.kind == "screen" then
-                w = wibox.widget {
-                    {
-                        markup = '<span foreground="' .. dim .. '">'
-                            .. gears.string.xml_escape(screen_name(l.screen):upper())
-                            .. "</span>",
-                        widget = wibox.widget.textbox,
-                    },
-                    {
-                        {
-                            orientation = "horizontal",
-                            thickness = 1,
-                            color = dim,
-                            widget = wibox.widget.separator,
-                        },
-                        left = pad,
-                        widget = wibox.container.margin,
-                    },
-                    nil,
-                    layout = wibox.layout.align.horizontal,
-                }
-                -- The separator would otherwise claim all the height offered.
-                w = wibox.container.margin(w, pad, pad)
-                w.forced_height = row_h
-            elseif l.kind == "desktop" then
-                local layout_name = l.tag.layout and l.tag.layout.name or ""
-                w = wibox.widget {
-                    {
-                        markup = "<b>" .. markup(l.tag.name, terms, accent) .. "</b>",
-                        widget = wibox.widget.textbox,
-                    },
-                    nil,
-                    {
-                        markup = '<span foreground="' .. dim .. '">'
-                            .. gears.string.xml_escape(layout_name) .. "</span>",
-                        widget = wibox.widget.textbox,
-                    },
-                    layout = wibox.layout.align.horizontal,
-                }
-                w = wibox.container.margin(w, multi and indent or pad, pad)
-            else
-                local row = l.row
-                local c = row.client
-                local is_sel = c == selected
-                local fg = is_sel and beautiful.fg_focus
-                    or (c.minimized and dim)
-                    or beautiful.fg_normal
-                local class_fg = is_sel and beautiful.fg_focus or dim
-                local title = (c.name or ""):gsub("[\r\n]", " ")
-                local icon = awful.widget.clienticon(c)
-                icon.forced_width = row_h - 8
-                icon.forced_height = row_h - 8
-                w = wibox.widget {
-                    {
-                        {
-                            { icon, valign = "center", widget = wibox.container.place },
-                            {
-                                markup = '<span foreground="' .. class_fg .. '">'
-                                    .. markup(c.class or "", terms, accent) .. "</span>",
-                                forced_width = class_w,
-                                widget = wibox.widget.textbox,
-                            },
-                            bracket(row, accent, pad + 8),
-                            {
-                                markup = '<span foreground="' .. fg .. '">'
-                                    .. markup(title, terms, accent) .. "</span>",
-                                ellipsize = "end",
-                                widget = wibox.widget.textbox,
-                            },
-                            spacing = pad,
-                            layout = wibox.layout.fixed.horizontal,
-                        },
-                        left = indent + pad,
-                        right = pad,
-                        widget = wibox.container.margin,
-                    },
-                    forced_height = row_h,
-                    bg = is_sel and beautiful.bg_focus or nil,
-                    widget = wibox.container.background,
-                }
-                w:buttons(awful.button({}, 1, function() pick(c) end))
+            n = n + 1
+            local slot = slots[n]
+            if not slot then
+                slot = new_slot()
+                slots[n] = slot
+                list:add(slot.bg)
             end
-            list:add(w)
+            set(slot.bg, "visible", true)
+            fill(slot, lines[i], terms, indent)
+        end
+        for j = n + 1, #slots do
+            set(slots[j].bg, "visible", false)
         end
     end
 
@@ -465,46 +529,55 @@ function switcher.show()
         end)
     end
 
-    list_area:buttons(gears.table.join(
-        awful.button({}, 4, function() move(-1) end),
-        awful.button({}, 5, function() move(1) end)
-    ))
+    ui.pick, ui.move = pick, move
 
-    refresh(false)
-
+    -- If opening fails partway, close properly and restore keygrabber.run:
+    -- otherwise close_active and the focus hold stay set, Mod+o does nothing
+    -- and hover focus stays off until restart.
     local run = awful.keygrabber.run
-    awful.keygrabber.run = function(g)
-        grabber = g
-        return run(g)
-    end
-    awful.prompt.run {
-        prompt = "Window: ",
-        textbox = prompt_box,
-        changed_callback = function(cmd)
-            if cmd ~= query then
-                query = cmd
-                refresh(false)
-            end
-        end,
-        keypressed_callback = function(mod, key)
-            local page = math.max(1, max_lines - 2)
-            if key == "Down" or key == "Tab" or (mod.Control and key == "n") then
-                move(1)
-            elseif key == "Up" or key == "ISO_Left_Tab" or (mod.Control and key == "p") then
-                move(-1)
-            elseif key == "Next" then
-                move(page)
-            elseif key == "Prior" then
-                move(-page)
-            else
-                return false
-            end
-            return true
-        end,
-        exe_callback = function() pick(selected) end,
-        done_callback = close,
-    }
+    local ok, err = pcall(function()
+        focus_border.grab(popup)
+        refresh(false)
+        awful.placement.centered(popup, { parent = s })
+        popup.visible = true
+
+        awful.keygrabber.run = function(g)
+            grabber = g
+            return run(g)
+        end
+        awful.prompt.run {
+            prompt = "Window: ",
+            textbox = prompt_box,
+            changed_callback = function(cmd)
+                if cmd ~= query then
+                    query = cmd
+                    refresh(false)
+                end
+            end,
+            keypressed_callback = function(mod, key)
+                local page = math.max(1, max_lines - 2)
+                if key == "Down" or key == "Tab" or (mod.Control and key == "n") then
+                    move(1)
+                elseif key == "Up" or key == "ISO_Left_Tab" or (mod.Control and key == "p") then
+                    move(-1)
+                elseif key == "Next" then
+                    move(page)
+                elseif key == "Prior" then
+                    move(-page)
+                else
+                    return false
+                end
+                return true
+            end,
+            exe_callback = function() pick(selected) end,
+            done_callback = close,
+        }
+    end)
     awful.keygrabber.run = run
+    if not ok then
+        close()
+        error(err)
+    end
 end
 
 return switcher
