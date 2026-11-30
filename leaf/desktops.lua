@@ -9,6 +9,7 @@ local awful = require("awful")
 local gears = require("gears")
 local wibox = require("wibox")
 local beautiful = require("beautiful")
+local focus_border = require("leaf.focus_border")
 
 local desktops = {}
 
@@ -175,11 +176,15 @@ function desktops.prompt_new()
         border_width = beautiful.menu_border_width,
         border_color = beautiful.menu_border_color,
     }
+    focus_border.grab(popup)
     awful.prompt.run {
         prompt = "New desktop: ",
         textbox = textbox,
         exe_callback = desktops.go,
-        done_callback = function() popup.visible = false end,
+        done_callback = function()
+            popup.visible = false
+            focus_border.release(popup)
+        end,
     }
 end
 

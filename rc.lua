@@ -17,6 +17,7 @@ unpack = unpack or table.unpack
 local status = require("leaf.status")
 local tabs = require("leaf.tabs")
 local desktops = require("leaf.desktops")
+local focus_border = require("leaf.focus_border")
 
 local hotkeys_popup = require("awful.hotkeys_popup").widget
 
@@ -49,16 +50,6 @@ local function fit_menu_width(self)
     end
 end
 
--- An open menu holds the keyboard, so it gets the focus border instead of
--- the focused client.
-local function update_focus_border(c)
-    c = c or client.focus
-    if c then
-        c.border_color = open_menu and beautiful.border_normal
-            or beautiful.border_focus
-    end
-end
-
 function awful.menu.show(self, ...)
     fit_menu_width(self)
     if not self.parent then
@@ -66,7 +57,7 @@ function awful.menu.show(self, ...)
             open_menu:hide()
         end
         open_menu = self
-        update_focus_border()
+        focus_border.grab(self)
     end
     return menu_show(self, ...)
 end
@@ -74,7 +65,7 @@ end
 function awful.menu.hide(self, ...)
     if self == open_menu then
         open_menu = nil
-        update_focus_border()
+        focus_border.release(self)
     end
     return menu_hide(self, ...)
 end
@@ -200,6 +191,7 @@ local layout_pairs = {
 -- {{{ Menu
 -- Create a laucher widget and a main menu
 local myawesomemenu = {
+   { "hotkeys", function() hotkeys_popup.show_help(nil, awful.screen.focused()) end },
    { "edit config", editor_cmd .. " " .. awesome.conffile },
    { "restart", awesome.restart },
    { "quit", function() awesome.quit() end }
@@ -567,7 +559,8 @@ for i = 1, #layout_pairs do
                         if tag then
                            tag:view_only()
                         end
-                  end),
+                  end,
+                  {description = "view tag", group = "tag"}),
         -- toggle tag
         awful.key({ modkey, "Control" }, "#" .. i + 9,
                   function ()
@@ -576,7 +569,8 @@ for i = 1, #layout_pairs do
                       if tag then
                          awful.tag.viewtoggle(tag)
                       end
-                  end),
+                  end,
+                  {description = "toggle tag", group = "tag"}),
         -- move client to tag
         awful.key({ modkey, "Shift" }, "#" .. i + 9,
                   function ()
@@ -586,7 +580,8 @@ for i = 1, #layout_pairs do
                               client.focus:move_to_tag(tag)
                           end
                      end
-                  end),
+                  end,
+                  {description = "move focused client to tag", group = "tag"}),
         -- toggle tag on focused client
         awful.key({ modkey, "Control", "Shift" }, "#" .. i + 9,
                   function ()
@@ -596,7 +591,8 @@ for i = 1, #layout_pairs do
                               client.focus:toggle_tag(tag)
                           end
                       end
-                  end))
+                  end,
+                  {description = "toggle focused client on tag", group = "tag"}))
 end
 
 local clientbuttons = gears.table.join(
@@ -663,6 +659,6 @@ client.connect_signal("mouse::enter", function(c)
     end
 end)
 
-client.connect_signal("focus", update_focus_border)
+client.connect_signal("focus", focus_border.update)
 client.connect_signal("unfocus", function(c) c.border_color = beautiful.border_normal end)
 -- }}}
