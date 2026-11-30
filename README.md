@@ -23,3 +23,12 @@ Windows can be stacked into tabs to combine many windows into one virtual window
 - `Mod`+drag a tab to pull it out
 - Middle-click a tab to detach it
 
+
+## Desktops
+
+Named project desktops can be created on demand, alongside the numbered tags. The taglist only shows a project desktop while it's selected. Their names survive `awesome.restart()`.
+
+- `Mod+P` pick a desktop to go to, typing a name that doesn't exist creates it. On a project desktop the list also offers to close it
+- `Mod+Shift+P` move the focused window to a desktop and follow it
+- Click the `▾ N` button in the bar to list the project desktops
+- Right-click the desktop and pick "new desktop…" to name a new one

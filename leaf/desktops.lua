@@ -8,6 +8,7 @@
 local awful = require("awful")
 local gears = require("gears")
 local wibox = require("wibox")
+local beautiful = require("beautiful")
 
 local desktops = {}
 
@@ -150,13 +151,35 @@ function desktops.move_picker()
     end)
 end
 
--- Ask for a name in the screen's prompt box and create that desktop.
+-- Ask for a name in a popup centered on the focused screen and create that
+-- desktop.
 function desktops.prompt_new()
     local s = awful.screen.focused()
+    local textbox = wibox.widget.textbox()
+    local pad = math.floor(beautiful.menu_height / 3)
+    local popup = awful.popup {
+        widget = {
+            textbox,
+            margins = pad,
+            widget = wibox.container.margin,
+        },
+        screen = s,
+        placement = awful.placement.centered,
+        ontop = true,
+        visible = true,
+        -- Fixed width so the popup doesn't jump around as the name grows.
+        minimum_width = math.floor(s.workarea.width / 3),
+        maximum_width = math.floor(s.workarea.width / 3),
+        bg = beautiful.menu_bg_normal or beautiful.bg_normal,
+        fg = beautiful.menu_fg_normal or beautiful.fg_normal,
+        border_width = beautiful.menu_border_width,
+        border_color = beautiful.menu_border_color,
+    }
     awful.prompt.run {
         prompt = "New desktop: ",
-        textbox = s.mypromptbox.widget,
+        textbox = textbox,
         exe_callback = desktops.go,
+        done_callback = function() popup.visible = false end,
     }
 end
 
