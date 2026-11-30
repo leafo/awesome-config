@@ -208,7 +208,7 @@ local mymainmenu = awful.menu({
         { "awesome", myawesomemenu, beautiful.awesome_icon },
         { "terminal", terminal },
         { "thunar", "thunar" },
-        { "new desktop…", function() desktops.prompt_new() end }
+        { "new desktop…", function() desktop_picker.go.show() end }
     },
     theme = { width = 160 }
 })

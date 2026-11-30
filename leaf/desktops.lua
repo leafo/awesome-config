@@ -14,8 +14,6 @@
 local awful = require("awful")
 local gears = require("gears")
 local wibox = require("wibox")
-local beautiful = require("beautiful")
-local focus_border = require("leaf.focus_border")
 
 local desktops = {}
 
@@ -172,42 +170,6 @@ function desktops.current_spillover(s)
     if t and is_spillover[t] then
         return t
     end
-end
-
--- Ask for a name in a popup centered on the focused screen and create that
--- desktop.
-function desktops.prompt_new()
-    local s = awful.screen.focused()
-    local textbox = wibox.widget.textbox()
-    local pad = math.floor(beautiful.menu_height / 3)
-    local popup = awful.popup {
-        widget = {
-            textbox,
-            margins = pad,
-            widget = wibox.container.margin,
-        },
-        screen = s,
-        placement = awful.placement.centered,
-        ontop = true,
-        visible = true,
-        -- Fixed width so the popup doesn't jump around as the name grows.
-        minimum_width = math.floor(s.workarea.width / 3),
-        maximum_width = math.floor(s.workarea.width / 3),
-        bg = beautiful.menu_bg_normal or beautiful.bg_normal,
-        fg = beautiful.menu_fg_normal or beautiful.fg_normal,
-        border_width = beautiful.menu_border_width,
-        border_color = beautiful.menu_border_color,
-    }
-    focus_border.grab(popup)
-    awful.prompt.run {
-        prompt = "New desktop: ",
-        textbox = textbox,
-        exe_callback = desktops.go,
-        done_callback = function()
-            popup.visible = false
-            focus_border.release(popup)
-        end,
-    }
 end
 
 -- The "▾ N" button that lists spillover desktops in a dropdown.

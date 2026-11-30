@@ -33,3 +33,15 @@ expect "opening a menu closes the switcher" "return tostring($OPEN) .. ' ' .. to
 lua "$M:hide() return 'ok'" >/dev/null
 settle
 expect "nothing left holding the keyboard" "return tostring(keygrabber.isrunning()) .. ' ' .. tostring(package.loaded['leaf.focus_border'].held())" "false false"
+
+# The "new desktop…" item opens the desktop picker from inside a menu; the
+# menu then hides, and the picker must keep the keyboard.
+lua "NEWMENU = require('awful').menu({ items = { { 'new desktop…', function() package.loaded['leaf.desktop_picker'].go.show() end } } })
+NEWMENU:show({ coords = { x = 300, y = 300 } })
+NEWMENU:exec(1)
+return 'ok'" >/dev/null
+settle
+expect "a picker opened from a menu item stays open after the menu hides" "return tostring(NEWMENU.wibox.visible) .. ' ' .. tostring(package.loaded['leaf.desktop_picker'].go.is_open()) .. ' ' .. tostring(keygrabber.isrunning()) .. ' ' .. tostring(package.loaded['leaf.focus_border'].held())" "false true true true"
+key Escape
+settle
+expect "and releases everything when closed" "return tostring(keygrabber.isrunning()) .. ' ' .. tostring(package.loaded['leaf.focus_border'].held())" "false false"

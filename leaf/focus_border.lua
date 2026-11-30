@@ -2,7 +2,8 @@
 -- and the focused client is drawn with the normal border.
 --
 -- Holders are a set rather than a flag because they overlap: picking
--- "new desktop…" opens the prompt popup before the menu that launched it hides.
+-- "new desktop…" opens the desktop picker before the menu that launched it
+-- hides.
 
 local beautiful = require("beautiful")
 
