@@ -538,6 +538,11 @@ function switcher.show()
     local ok, err = pcall(function()
         focus_border.grab(popup)
         refresh(false)
+        -- The list keeps its opening height so filtering doesn't resize and
+        -- re-center the popup under the cursor; later lines scroll.
+        max_lines = math.max(1, math.min(#lines, max_lines))
+        ui.list.forced_height = max_lines * row_h
+        render()
         awful.placement.centered(popup, { parent = s })
         popup.visible = true
 
