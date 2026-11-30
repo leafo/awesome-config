@@ -16,14 +16,11 @@ local gears = require("gears")
 local wibox = require("wibox")
 local beautiful = require("beautiful")
 local focus_border = require("leaf.focus_border")
-local dmenu = require("leaf.dmenu")
 
 local desktops = {}
 
 local XPROP = "_LEAF_DESKTOPS"
 awesome.register_xproperty(XPROP, "string")
-
-local CLOSE_PREFIX = "✕ close "
 
 local is_spillover = setmetatable({}, { __mode = "k" })
 local config = {}
@@ -148,14 +145,6 @@ function desktops.taglist_filter(t)
     return not is_spillover[t] or t.selected
 end
 
-local function desktop_names()
-    local names = {}
-    for _, t in ipairs(home().tags) do
-        table.insert(names, t.name)
-    end
-    return names
-end
-
 -- All desktops, standard and spillover, in taglist order.
 function desktops.list()
     return home().tags
@@ -183,33 +172,6 @@ function desktops.current_spillover(s)
     if t and is_spillover[t] then
         return t
     end
-end
-
--- Pick a desktop to go to. Typing a new name creates it. When on a spillover
--- desktop, the list also offers to close it.
-function desktops.picker()
-    local items = desktop_names()
-    local current = desktops.current_spillover()
-    if current then
-        table.insert(items, CLOSE_PREFIX .. current.name)
-    end
-    dmenu.pick("Desktop:", items, function(choice)
-        if current and choice == CLOSE_PREFIX .. current.name then
-            desktops.close(current)
-        else
-            desktops.go(choice)
-        end
-    end)
-end
-
--- Pick a desktop to send the focused window to, and follow it there.
-function desktops.move_picker()
-    local c = client.focus
-    if not c then return end
-    dmenu.pick("Move window to:", desktop_names(), function(choice)
-        if not c.valid then return end
-        desktops.move_client(c, desktops.go(choice))
-    end)
 end
 
 -- Ask for a name in a popup centered on the focused screen and create that

@@ -18,8 +18,9 @@ local status = require("leaf.status")
 local tabs = require("leaf.tabs")
 local desktops = require("leaf.desktops")
 local focus_border = require("leaf.focus_border")
-local dmenu = require("leaf.dmenu")
+local picker = require("leaf.picker")
 local switcher = require("leaf.switcher")
+local desktop_picker = require("leaf.desktop_picker")
 
 local hotkeys_popup = require("awful.hotkeys_popup").widget
 
@@ -58,7 +59,7 @@ function awful.menu.show(self, ...)
         if open_menu and open_menu ~= self then
             open_menu:hide()
         end
-        switcher.hide()
+        picker.hide()
         open_menu = self
         focus_border.grab(self)
     end
@@ -77,14 +78,14 @@ local function hide_open_menu()
     if open_menu then
         open_menu:hide()
     end
-    switcher.hide()
+    picker.hide()
 end
 
 -- A wibar's own button::press fires before its widgets' handlers, so hiding
 -- right away would make the launcher and tasklist menu toggles reopen the
 -- menu they were meant to close. Let the widgets act first.
 local function hide_open_menu_after_widgets()
-    switcher.hide()
+    picker.hide()
     local m = open_menu
     if not m then return end
     gears.timer.delayed_call(function()
@@ -392,8 +393,6 @@ awful.screen.connect_for_each_screen(function(s)
 end)
 -- }}}
 
-dmenu.command = "dmenu -i -l 20 " .. dmenu_colors()
-
 -- spillover desktops (leaf/desktops.lua), restored before windows are managed
 desktops.setup {
     fallback = "dev",
@@ -524,12 +523,12 @@ local globalkeys = gears.table.join(
           group = "client"
       }),
 
-    awful.key({ modkey }, "p", desktops.picker, {
+    awful.key({ modkey }, "p", desktop_picker.go.show, {
         description = "go to / create / close desktop",
         group = "tag"
     }),
 
-    awful.key({ modkey, "Shift" }, "p", desktops.move_picker, {
+    awful.key({ modkey, "Shift" }, "p", desktop_picker.move.show, {
         description = "move window to desktop",
         group = "tag"
     }),

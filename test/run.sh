@@ -74,8 +74,9 @@ for scenario in "${scenarios[@]}"; do
     wait 2>/dev/null
 
     # The X server going away at the end always logs this; anything else is
-    # a real error from the config.
-    errors=$(grep -i "error\|traceback" "$OUT/$name.log" | grep -v "a_xcb_io_cb")
+    # a real error from the config. -a because an error about bad UTF-8 can
+    # make grep treat the log as binary and print nothing.
+    errors=$(grep -ai "error\|traceback" "$OUT/$name.log" | grep -av "a_xcb_io_cb")
     if [ -n "$errors" ]; then
         echo "awesome logged errors (see test/out/$name.log):"
         echo "$errors" | head -10
