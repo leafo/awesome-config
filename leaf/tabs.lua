@@ -154,6 +154,14 @@ local function release(c)
 end
 
 -- Bring `c` to the front of its stack.
+-- The members of `c`'s stack in tab order and the one in front, or nil when
+-- `c` isn't stacked with anything.
+function tabs.stack(c)
+    local g = group_of[c]
+    if not g or #g.clients < 2 then return end
+    return gears.table.clone(g.clients, false), g.active
+end
+
 function tabs.activate(c)
     local g = c and group_of[c]
     if not g or not c.valid then return end
