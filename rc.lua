@@ -19,7 +19,7 @@ local tabs = require("leaf.tabs")
 local desktops = require("leaf.desktops")
 local focus_border = require("leaf.focus_border")
 local dmenu = require("leaf.dmenu")
-local windows = require("leaf.windows")
+local switcher = require("leaf.switcher")
 
 local hotkeys_popup = require("awful.hotkeys_popup").widget
 
@@ -540,10 +540,10 @@ local globalkeys = gears.table.join(
     }),
 
     awful.key({ modkey }, "o", function ()
-        windows.picker()
+        switcher.show()
     end, {
         description = "go to window by name",
-        group = "dmenu"
+        group = "client"
     }),
 
     awful.key({ modkey }, "x", function ()
