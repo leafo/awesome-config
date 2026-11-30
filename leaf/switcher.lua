@@ -218,6 +218,10 @@ function switcher.hide()
     if close_active then close_active() end
 end
 
+function switcher.is_open()
+    return close_active ~= nil
+end
+
 function switcher.show()
     if close_active then return end
     local s = awful.screen.focused()

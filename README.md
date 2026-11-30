@@ -33,3 +33,7 @@ Beyond the numbered tags, you can create named spillover desktops on demand. The
 - `Mod+Shift+P` move the focused window to a desktop and follow it
 - Click the `▾ N` button to list the spillover desktops, right-click an empty one to close it
 - Right-click the desktop and pick "new desktop…" to name a new one
+
+## Testing
+
+`test/run.sh` runs the scenarios in `test/scenarios/` against this config in a nested awesome on a virtual display, so the running session isn't affected. Screenshots and logs go to `test/out/`.
