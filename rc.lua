@@ -20,6 +20,84 @@ local desktops = require("leaf.desktops")
 
 local hotkeys_popup = require("awful.hotkeys_popup").widget
 
+-- awful.menu grabs the keyboard while open but never closes on an outside
+-- click, so track the open root menu and hide it from our click bindings.
+-- menu.new copies show/hide onto each instance, so this must run before any
+-- menu is created.
+local open_menu
+local menu_show, menu_hide = awful.menu.show, awful.menu.hide
+
+-- awful.menu gives every item a fixed theme.width and never measures labels.
+-- Treat that width as a minimum and widen to the longest label, mirroring
+-- menu.entry's layout: icon gutter of item.height + 2, label, then the
+-- submenu arrow scaled to item.height.
+local function fit_menu_width(self)
+    local s = awful.screen.focused()
+    local width = self.theme.width
+    for _, item in ipairs(self.items) do
+        if item.label then
+            local needed = item.height + 2 + item.label:get_preferred_size(s)
+            if item.sep then
+                needed = needed + item.height
+            end
+            width = math.max(width, math.ceil(needed + item.height / 2))
+        end
+    end
+    width = math.min(width, s.workarea.width)
+    for _, item in ipairs(self.items) do
+        item.width = width
+    end
+end
+
+-- An open menu holds the keyboard, so it gets the focus border instead of
+-- the focused client.
+local function update_focus_border(c)
+    c = c or client.focus
+    if c then
+        c.border_color = open_menu and beautiful.border_normal
+            or beautiful.border_focus
+    end
+end
+
+function awful.menu.show(self, ...)
+    fit_menu_width(self)
+    if not self.parent then
+        if open_menu and open_menu ~= self then
+            open_menu:hide()
+        end
+        open_menu = self
+        update_focus_border()
+    end
+    return menu_show(self, ...)
+end
+
+function awful.menu.hide(self, ...)
+    if self == open_menu then
+        open_menu = nil
+        update_focus_border()
+    end
+    return menu_hide(self, ...)
+end
+
+local function hide_open_menu()
+    if open_menu then
+        open_menu:hide()
+    end
+end
+
+-- A wibar's own button::press fires before its widgets' handlers, so hiding
+-- right away would make the launcher and tasklist menu toggles reopen the
+-- menu they were meant to close. Let the widgets act first.
+local function hide_open_menu_after_widgets()
+    local m = open_menu
+    if not m then return end
+    gears.timer.delayed_call(function()
+        if open_menu == m then
+            m:hide()
+        end
+    end)
+end
+
 naughty.config.defaults.font = "Terminus 12"
 naughty.config.defaults.icon_size = 32
 
@@ -239,6 +317,7 @@ awful.screen.connect_for_each_screen(function(s)
 
     -- Create the wibox
     s.mywibox = awful.wibar({ position = "top", screen = s })
+    s.mywibox:connect_signal("button::press", hide_open_menu_after_widgets)
 
     -- Add widgets to the wibox
     s.mywibox:setup {
@@ -275,6 +354,7 @@ desktops.setup {
 
 -- {{{ Mouse bindings
 root.buttons(gears.table.join(
+    awful.button({ }, 1, hide_open_menu),
     awful.button({ }, 3, function () mymainmenu:toggle() end),
     awful.button({ }, 4, awful.tag.viewnext),
     awful.button({ }, 5, awful.tag.viewprev)
@@ -520,7 +600,11 @@ for i = 1, #layout_pairs do
 end
 
 local clientbuttons = gears.table.join(
-    awful.button({ }, 1, function (c) client.focus = c; c:raise() end),
+    awful.button({ }, 1, function (c)
+        hide_open_menu()
+        client.focus = c
+        c:raise()
+    end),
     awful.button({ modkey }, 1, tabs.client_move),
     awful.button({ modkey }, 3, awful.mouse.client.resize)
 )
@@ -579,6 +663,6 @@ client.connect_signal("mouse::enter", function(c)
     end
 end)
 
-client.connect_signal("focus", function(c) c.border_color = beautiful.border_focus end)
+client.connect_signal("focus", update_focus_border)
 client.connect_signal("unfocus", function(c) c.border_color = beautiful.border_normal end)
 -- }}}

@@ -90,9 +90,11 @@ theme.tasklist_floating_icon = themedir .. "/tasklist/floating_pink.png"
 -- menu_[bg|fg]_[normal|focus]
 -- menu_[border_color|border_width]
 theme.menu_submenu_icon = themedir .. "/submenu.png"
-theme.menu_height = "15"
-theme.menu_width  = "110"
-theme.menu_border_width = "0"
+local menu_font_height = require("beautiful").get_font_height(theme.font)
+theme.menu_height = menu_font_height + 6
+theme.menu_width  = menu_font_height * 7
+theme.menu_border_width = theme.border_width
+theme.menu_border_color = theme.border_focus
 
 -- You can add as many variables as
 -- you wish and access them by using

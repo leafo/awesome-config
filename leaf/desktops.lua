@@ -179,11 +179,11 @@ function desktops.more_widget()
             local items = {}
             for _, t in ipairs(projects()) do
                 table.insert(items, {
-                    gears.string.xml_escape(t.name) .. " (" .. #t:clients() .. ")",
+                    t.name .. " (" .. #t:clients() .. ")",
                     function() t:view_only() end,
                 })
             end
-            menu = awful.menu({ items = items, theme = { width = 250 } })
+            menu = awful.menu({ items = items })
             menu:show()
         end)
     ))
