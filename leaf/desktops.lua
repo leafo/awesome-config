@@ -16,6 +16,7 @@ local gears = require("gears")
 local wibox = require("wibox")
 local beautiful = require("beautiful")
 local focus_border = require("leaf.focus_border")
+local dmenu = require("leaf.dmenu")
 
 local desktops = {}
 
@@ -147,20 +148,6 @@ function desktops.taglist_filter(t)
     return not is_spillover[t] or t.selected
 end
 
--- Run dmenu over `items`, calling `cb` with the chosen line.
-local function dmenu(prompt, items, cb)
-    local quoted = {}
-    for _, item in ipairs(items) do
-        table.insert(quoted, "'" .. item:gsub("'", "'\\''") .. "'")
-    end
-    local cmd = "printf '%s\\n' " .. table.concat(quoted, " ")
-        .. " | " .. config.dmenu .. " -p '" .. prompt .. "'"
-    awful.spawn.easy_async_with_shell(cmd, function(stdout)
-        local choice = stdout:gsub("\n$", "")
-        if choice ~= "" then cb(choice) end
-    end)
-end
-
 local function desktop_names()
     local names = {}
     for _, t in ipairs(home().tags) do
@@ -206,7 +193,7 @@ function desktops.picker()
     if current then
         table.insert(items, CLOSE_PREFIX .. current.name)
     end
-    dmenu("Desktop:", items, function(choice)
+    dmenu.pick("Desktop:", items, function(choice)
         if current and choice == CLOSE_PREFIX .. current.name then
             desktops.close(current)
         else
@@ -219,7 +206,7 @@ end
 function desktops.move_picker()
     local c = client.focus
     if not c then return end
-    dmenu("Move window to:", desktop_names(), function(choice)
+    dmenu.pick("Move window to:", desktop_names(), function(choice)
         if not c.valid then return end
         desktops.move_client(c, desktops.go(choice))
     end)
@@ -305,8 +292,8 @@ function desktops.more_widget(s)
 end
 
 -- Call after the standard tags exist and before windows are managed.
--- `opts.dmenu` is the dmenu command, `opts.fallback` the desktop that
--- windows of a closed spillover desktop move to.
+-- `opts.fallback` is the desktop that windows of a closed spillover desktop
+-- move to.
 function desktops.setup(opts)
     config = opts
 

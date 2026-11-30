@@ -18,6 +18,8 @@ local status = require("leaf.status")
 local tabs = require("leaf.tabs")
 local desktops = require("leaf.desktops")
 local focus_border = require("leaf.focus_border")
+local dmenu = require("leaf.dmenu")
+local windows = require("leaf.windows")
 
 local hotkeys_popup = require("awful.hotkeys_popup").widget
 
@@ -387,9 +389,10 @@ awful.screen.connect_for_each_screen(function(s)
 end)
 -- }}}
 
+dmenu.command = "dmenu -i -l 20 " .. dmenu_colors()
+
 -- spillover desktops (leaf/desktops.lua), restored before windows are managed
 desktops.setup {
-    dmenu = "dmenu -i -l 20 " .. dmenu_colors(),
     fallback = "dev",
 }
 
@@ -537,7 +540,7 @@ local globalkeys = gears.table.join(
     }),
 
     awful.key({ modkey }, "o", function ()
-        awful.spawn.with_shell([[wmctrl -l | dmenu -i -l 20 ]] .. dmenu_colors() .. [[ | sed -e 's/.*\(0x[^ ]\+\).*/\1/g' | xargs wmctrl -ia]])
+        windows.picker()
     end, {
         description = "go to window by name",
         group = "dmenu"
