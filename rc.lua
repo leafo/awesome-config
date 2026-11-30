@@ -219,7 +219,7 @@ function mymainmenu:show(...)
     local t = desktops.current_project()
     if t then
         close_desktop_item = self:add({
-            "close desktop " .. t.name,
+            "close desktop '" .. t.name .. "'",
             function() desktops.close(t) end,
         })
     end

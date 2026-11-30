@@ -85,9 +85,12 @@ end
 function desktops.close(t)
     if not (t and is_project[t]) then return end
     local fallback = find(config.fallback) or primary().tags[1]
+    local was_selected = t.selected
     if t:delete(fallback, true) then
         is_project[t] = nil
-        fallback:view_only()
+        if was_selected then
+            fallback:view_only()
+        end
         save()
         update_more()
     end
@@ -212,14 +215,24 @@ function desktops.more_widget()
                 menu = nil
                 return
             end
+            local tags = projects()
             local items = {}
-            for _, t in ipairs(projects()) do
+            for _, t in ipairs(tags) do
                 table.insert(items, {
                     t.name .. " (" .. #t:clients() .. ")",
                     function() t:view_only() end,
                 })
             end
             menu = awful.menu({ items = items })
+            -- Right-click closes an empty desktop. awful.menu's own
+            -- right-click binding on the item still hides the menu.
+            for i, t in ipairs(tags) do
+                menu.items[i].widget:buttons(awful.button({}, 3, function()
+                    if #t:clients() == 0 then
+                        desktops.close(t)
+                    end
+                end))
+            end
             menu:show()
         end)
     ))
