@@ -1,12 +1,12 @@
--- Named project desktops for awesome 4.3
+-- Named spillover desktops for awesome 4.3
 --
--- Project desktops are extra tags created on demand, after the standard
--- ones. The taglist only shows a project desktop while it's selected; the
+-- Spillover desktops are extra tags created on demand, after the standard
+-- ones. The taglist only shows a spillover desktop while it's selected; the
 -- rest are listed in a dropdown. Their names are saved in an X property on
 -- the root window, along with each one's layout, so they survive
 -- `awesome.restart()`.
 --
--- Project desktops live together on one "home" screen: the primary when the
+-- Spillover desktops live together on one "home" screen: the primary when the
 -- first one is created, after that wherever they actually are. They stay put
 -- if the primary changes and only move when their screen is unplugged. The
 -- dropdown is on the home screen's bar, so they can't become unreachable.
@@ -24,7 +24,7 @@ awesome.register_xproperty(XPROP, "string")
 
 local CLOSE_PREFIX = "✕ close "
 
-local is_project = setmetatable({}, { __mode = "k" })
+local is_spillover = setmetatable({}, { __mode = "k" })
 local config = {}
 local more_widgets = {}
 
@@ -32,11 +32,11 @@ local function primary()
     return screen.primary or screen[1]
 end
 
-local function projects()
+local function spillovers()
     local list = {}
     for s in screen do
         for _, t in ipairs(s.tags) do
-            if is_project[t] then
+            if is_spillover[t] then
                 table.insert(list, t)
             end
         end
@@ -44,15 +44,17 @@ local function projects()
     return list
 end
 
--- The screen holding the project desktops, or the primary when there are none.
+-- The screen holding the spillover desktops, or the primary when there are
+-- none.
 local function home()
-    local t = projects()[1]
+    local t = spillovers()[1]
     return t and t.screen or primary()
 end
 
--- Project desktops are matched on any screen; standard ones on the home screen.
+-- Spillover desktops are matched on any screen; standard ones on the home
+-- screen.
 local function find(name)
-    for _, t in ipairs(projects()) do
+    for _, t in ipairs(spillovers()) do
         if t.name == name then return t end
     end
     for _, t in ipairs(home().tags) do
@@ -71,7 +73,7 @@ end
 -- One "name\tlayout" line per desktop; layouts are stored by name.
 local function save()
     local lines = {}
-    for _, t in ipairs(projects()) do
+    for _, t in ipairs(spillovers()) do
         local layout = t.layout and t.layout.name or ""
         table.insert(lines, t.name .. "\t" .. layout)
     end
@@ -85,7 +87,7 @@ local function layout_named(name)
 end
 
 local function update_more()
-    local list = projects()
+    local list = spillovers()
     local holds = {}
     for _, t in ipairs(list) do
         holds[t.screen] = true
@@ -101,11 +103,11 @@ local function add(name, layout)
         screen = home(),
         layout = layout or awful.layout.layouts[1],
     })
-    is_project[t] = true
+    is_spillover[t] = true
     return t
 end
 
--- Go to the desktop called `name`, creating a project desktop if needed.
+-- Go to the desktop called `name`, creating a spillover desktop if needed.
 function desktops.go(name)
     name = name and name:match("^%s*(.-)%s*$")
     if not name or name == "" then return end
@@ -121,9 +123,9 @@ function desktops.go(name)
     return t
 end
 
--- Close project desktop `t`; its windows move to the fallback desktop.
+-- Close spillover desktop `t`; its windows move to the fallback desktop.
 function desktops.close(t)
-    if not (t and is_project[t]) then return end
+    if not (t and is_spillover[t]) then return end
     local fallback
     for _, ft in ipairs(t.screen.tags) do
         if ft.name == config.fallback then fallback = ft end
@@ -131,7 +133,7 @@ function desktops.close(t)
     fallback = fallback or t.screen.tags[1]
     local was_selected = t.selected
     if t:delete(fallback, true) then
-        is_project[t] = nil
+        is_spillover[t] = nil
         if was_selected then
             fallback:view_only()
         end
@@ -140,9 +142,9 @@ function desktops.close(t)
     end
 end
 
--- Taglist filter: standard desktops, plus a project desktop while selected.
+-- Taglist filter: standard desktops, plus a spillover desktop while selected.
 function desktops.taglist_filter(t)
-    return not is_project[t] or t.selected
+    return not is_spillover[t] or t.selected
 end
 
 -- Run dmenu over `items`, calling `cb` with the chosen line.
@@ -167,7 +169,7 @@ local function desktop_names()
     return names
 end
 
--- All desktops, standard and project, in taglist order.
+-- All desktops, standard and spillover, in taglist order.
 function desktops.list()
     return home().tags
 end
@@ -187,20 +189,20 @@ function desktops.move_client(c, t)
     c:raise()
 end
 
--- The project desktop selected on screen `s` (default: the home screen), or
+-- The spillover desktop selected on screen `s` (default: the home screen), or
 -- nil when it's showing a standard one.
-function desktops.current_project(s)
+function desktops.current_spillover(s)
     local t = (s or home()).selected_tag
-    if t and is_project[t] then
+    if t and is_spillover[t] then
         return t
     end
 end
 
--- Pick a desktop to go to. Typing a new name creates it. When on a project
+-- Pick a desktop to go to. Typing a new name creates it. When on a spillover
 -- desktop, the list also offers to close it.
 function desktops.picker()
     local items = desktop_names()
-    local current = desktops.current_project()
+    local current = desktops.current_spillover()
     if current then
         table.insert(items, CLOSE_PREFIX .. current.name)
     end
@@ -259,7 +261,7 @@ function desktops.prompt_new()
     }
 end
 
--- The "▾ N" button that lists project desktops in a dropdown.
+-- The "▾ N" button that lists spillover desktops in a dropdown.
 function desktops.more_widget(s)
     local label = wibox.widget.textbox()
     local widget = wibox.widget {
@@ -275,7 +277,7 @@ function desktops.more_widget(s)
                 menu = nil
                 return
             end
-            local tags = projects()
+            local tags = spillovers()
             local items = {}
             for _, t in ipairs(tags) do
                 table.insert(items, {
@@ -304,7 +306,7 @@ end
 
 -- Call after the standard tags exist and before windows are managed.
 -- `opts.dmenu` is the dmenu command, `opts.fallback` the desktop that
--- windows of a closed project desktop move to.
+-- windows of a closed spillover desktop move to.
 function desktops.setup(opts)
     config = opts
 
@@ -322,16 +324,16 @@ function desktops.setup(opts)
     update_more()
 
     tag.connect_signal("property::layout", function(t)
-        if is_project[t] then save() end
+        if is_spillover[t] then save() end
     end)
 
     tag.connect_signal("property::screen", update_more)
 
     -- When a screen is unplugged awful deletes any tag that no handler moves
-    -- off it, so rescue project desktops, preferring the primary.
+    -- off it, so rescue spillover desktops, preferring the primary.
     local rescued = {}
     tag.connect_signal("request::screen", function(t)
-        if not is_project[t] then return end
+        if not is_spillover[t] then return end
         local target = primary()
         if target == t.screen then
             for s in screen do
