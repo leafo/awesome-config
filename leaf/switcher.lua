@@ -346,16 +346,16 @@ function switcher.show()
             slot.desktop_layout,
             layout = wibox.layout.align.horizontal,
         }
-        slot.icon = awful.widget.clienticon()
-        slot.icon.forced_width = row_h - 8
-        slot.icon.forced_height = row_h - 8
+        slot.icon_place = wibox.container.place()
+        slot.icon_place.valign = "center"
+        slot.icon_place.forced_width = row_h - 8
         slot.class = wibox.widget.textbox()
         slot.class.forced_width = class_w
         slot.bracket = bracket(slot, accent, pad + 8)
         slot.title = wibox.widget.textbox()
         slot.title.ellipsize = "end"
         slot.window_w = wibox.widget {
-            { slot.icon, valign = "center", widget = wibox.container.place },
+            slot.icon_place,
             slot.class,
             slot.bracket,
             slot.title,
@@ -410,7 +410,16 @@ function switcher.show()
             show_kind(slot, "window", slot.window_w, indent + pad)
             set(slot.class, "forced_width", class_w)
             slot.client = c
-            slot.icon.client = c
+            -- awesome 4.3's clienticon errors on any icon change while an
+            -- instance has no client, so it's only made once there is one.
+            if slot.icon then
+                slot.icon.client = c
+            else
+                slot.icon = awful.widget.clienticon(c)
+                slot.icon.forced_width = row_h - 8
+                slot.icon.forced_height = row_h - 8
+                slot.icon_place.widget = slot.icon
+            end
             slot.class.markup = '<span foreground="' .. class_fg .. '">'
                 .. markup(c.class or "", terms, accent) .. "</span>"
             slot.title.markup = '<span foreground="' .. fg .. '">'
