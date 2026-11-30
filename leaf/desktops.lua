@@ -123,6 +123,26 @@ local function desktop_names()
     return names
 end
 
+-- All desktops, standard and project, in taglist order.
+function desktops.list()
+    return primary().tags
+end
+
+-- Menu label for a desktop; the selected one is marked. Terminus is
+-- monospaced, so the two-space pad keeps unmarked names aligned.
+function desktops.menu_label(t, suffix)
+    return (t.selected and "• " or "  ") .. t.name .. (suffix or "")
+end
+
+-- Send `c` to desktop `t` and follow it there.
+function desktops.move_client(c, t)
+    if not (c.valid and t) then return end
+    c:move_to_tag(t)
+    t:view_only()
+    client.focus = c
+    c:raise()
+end
+
 -- The selected project desktop, or nil when on a standard one.
 function desktops.current_project()
     local t = primary().selected_tag
@@ -154,12 +174,7 @@ function desktops.move_picker()
     if not c then return end
     dmenu("Move window to:", desktop_names(), function(choice)
         if not c.valid then return end
-        local t = desktops.go(choice)
-        if t then
-            c:move_to_tag(t)
-            client.focus = c
-            c:raise()
-        end
+        desktops.move_client(c, desktops.go(choice))
     end)
 end
 
@@ -219,7 +234,7 @@ function desktops.more_widget()
             local items = {}
             for _, t in ipairs(tags) do
                 table.insert(items, {
-                    t.name .. " (" .. #t:clients() .. ")",
+                    desktops.menu_label(t, " (" .. #t:clients() .. ")"),
                     function() t:view_only() end,
                 })
             end

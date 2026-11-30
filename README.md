@@ -7,6 +7,7 @@ Extra bindings:
 - `Mod+Up` / `Mod+Down` volume
 - `Mod+D` move window under mouse
 - `Mod+T` toggle on top
+- Right-click a window in the tasklist for its menu: minimize, on top, floating, move to desktop
 
 All extra bindings are docsumented in `Mod+S`
 

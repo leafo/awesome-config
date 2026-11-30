@@ -251,16 +251,47 @@ local taglist_buttons = gears.table.join(
 )
 
 
-local function client_menu_toggle_fn()
-    local instance = nil
+-- Terminus is monospaced, so the two-space pad keeps unchecked labels aligned
+-- with checked ones.
+local function check_label(on, text)
+    return (on and "✓ " or "  ") .. text
+end
 
-    return function()
-        if instance and instance.wibox.visible then
+local function client_menu_items(c)
+    local move_items = {}
+    for _, t in ipairs(desktops.list()) do
+        table.insert(move_items, {
+            desktops.menu_label(t),
+            function() desktops.move_client(c, t) end,
+        })
+    end
+
+    return {
+        { c.minimized and "restore" or "minimize", function()
+            c.minimized = not c.minimized
+        end },
+        { check_label(c.ontop, "on top"), function() c.ontop = not c.ontop end },
+        { check_label(c.floating, "floating"), function()
+            c.floating = not c.floating
+        end },
+        { "move to desktop", move_items },
+    }
+end
+
+-- Right-click on a tasklist entry: a menu for that window. Right-clicking the
+-- same entry again closes it; another entry swaps to that window's menu.
+local function client_menu_toggle_fn()
+    local instance, instance_client
+
+    return function(c)
+        if instance and instance.wibox.visible and instance_client == c then
             instance:hide()
             instance = nil
-        else
-            instance = awful.menu.clients({ theme = { width = 400 } })
+            return
         end
+        instance = awful.menu({ items = client_menu_items(c) })
+        instance_client = c
+        instance:show()
     end
 end
 
