@@ -58,10 +58,10 @@ local function update_more()
     end
 end
 
-local function add(name)
+local function add(name, layout)
     local t = awful.tag.add(name, {
         screen = primary(),
-        layout = awful.layout.layouts[1],
+        layout = layout or awful.layout.layouts[1],
     })
     is_project[t] = true
     return t
@@ -73,7 +73,9 @@ function desktops.go(name)
     if not name or name == "" then return end
     local t = find(name)
     if not t then
-        t = add(name)
+        -- New desktops inherit the layout of the one currently visible.
+        local current = primary().selected_tag
+        t = add(name, current and current.layout)
         save()
         update_more()
     end
