@@ -5,7 +5,8 @@
 #   test/run.sh                         every scenario
 #   test/run.sh test/scenarios/foo.sh   just these
 #
-# Needs Xvfb, dbus-run-session, awesome-client and xmessage; ImageMagick's
+# Needs Xvfb, dbus-run-session, awesome-client and xmessage; zenity and
+# alacritty for the checks that use them (skipped when missing); ImageMagick's
 # `import` for screenshots. Screenshots and the nested awesome's log go to
 # test/out/.
 

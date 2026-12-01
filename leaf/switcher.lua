@@ -92,9 +92,85 @@ local function collect()
     return groups
 end
 
+-- Terminals that run one process per window, so the window's process has a
+-- single child: the shell or program it was started with. Terminals that can
+-- share a process across windows (urxvtd, kitty --single-instance) are left
+-- out, since their windows can't be told apart this way.
+local terminal_classes = {
+    alacritty = true, foot = true, xterm = true, ["st-256color"] = true,
+}
+
+local shells = {
+    bash = true, zsh = true, fish = true, sh = true, dash = true, ksh = true,
+    tcsh = true, nu = true, xonsh = true,
+}
+
+local function read(path)
+    local f = io.open(path)
+    if not f then return end
+    local data = f:read("*a")
+    f:close()
+    return data
+end
+
+local function cmdline(pid)
+    local cmd = read("/proc/" .. pid .. "/cmdline")
+    if not cmd or cmd == "" then return end
+    cmd = cmd:gsub("%z+$", ""):gsub("%c", " "):gsub("^%S*/", "")
+    -- Arguments can be any bytes; invalid UTF-8 would make Pango reject the
+    -- row's markup.
+    if not utf8.len(cmd) then cmd = cmd:gsub("[\128-\255]", "?") end
+    return cmd
+end
+
+-- Command running in the foreground of a terminal window, or nil for an idle
+-- shell or a window that isn't a terminal. The child's stat names the process
+-- group that owns the terminal; its leader's cmdline is the command.
+local function foreground(c)
+    if not c.pid or not terminal_classes[(c.class or ""):lower()] then return end
+    local children = read("/proc/" .. c.pid .. "/task/" .. c.pid .. "/children") or ""
+    local child, extra = children:match("(%d+)%s+(%d+)")
+    if extra then return end
+    child = children:match("%d+")
+    if not child then return end
+    local stat = read("/proc/" .. child .. "/stat")
+    if not stat then return end
+    -- The name in parentheses is free-form and can itself contain ") ", so
+    -- split at the last one. After it: state ppid pgrp session tty_nr tpgid.
+    local name, rest = stat:match("^%d+ %((.*)%)(.*)$")
+    local tpgid = rest and rest:match("^%s+%S+%s+%S+%s+%S+%s+%S+%s+%S+%s+(%-?%d+)")
+    if not tpgid or tonumber(tpgid) <= 0 then return end
+    if tpgid == child then
+        -- The child owns the terminal: an idle shell, or a program started
+        -- directly with -e.
+        if shells[name] then return end
+        return cmdline(child)
+    end
+    return cmdline(tpgid)
+end
+
+-- Shortened for display only; matching uses the full command.
+local function short(cmd)
+    local cut = utf8.offset(cmd, 41)
+    if cut and cut <= #cmd then return cmd:sub(1, cut - 1) .. "…" end
+    return cmd
+end
+
+-- Cached per window and title for the life of one open: a foreground change
+-- usually retitles the window, and keystrokes then skip the /proc reads.
+local function foreground_cached(state, c)
+    local entry = state.foreground[c]
+    if not entry or entry.name ~= c.name then
+        entry = { name = c.name, cmd = foreground(c) }
+        state.foreground[c] = entry
+    end
+    return entry.cmd
+end
+
 local function matches(row, terms)
     local c = row.client
-    return picker.matches(row.tag.name .. " " .. (c.class or "") .. " " .. (c.name or ""), terms)
+    return picker.matches(row.tag.name .. " " .. (c.class or "") .. " "
+        .. (c.name or "") .. " " .. (row.cmd or ""), terms)
 end
 
 -- Visible desktops for `terms`. A tab stack is kept whole when any member
@@ -173,6 +249,7 @@ end
 
 function spec.open(state)
     local s = state.screen
+    state.foreground = setmetatable({}, { __mode = "k" })
     state.class_w = 0
     for _, c in ipairs(client.get()) do
         local class = c.class or ""
@@ -190,7 +267,13 @@ end
 -- Screen and desktop headings, then windows; windows are keyed by client.
 function spec.lines(state)
     local lines, last_screen = {}, nil
-    for _, g in ipairs(filter(collect(), state.terms)) do
+    local groups = collect()
+    for _, g in ipairs(groups) do
+        for _, row in ipairs(g.windows) do
+            row.cmd = foreground_cached(state, row.client)
+        end
+    end
+    for _, g in ipairs(filter(groups, state.terms)) do
         if state.multi and g.screen and g.screen ~= last_screen then
             table.insert(lines, { kind = "screen", screen = g.screen })
             last_screen = g.screen
@@ -243,12 +326,25 @@ function spec.new_slot(theme)
     slot.bracket = bracket(slot, theme.accent, theme.pad + 8)
     slot.title = wibox.widget.textbox()
     slot.title.ellipsize = "end"
+    slot.cmd = wibox.widget.textbox()
+    slot.cmd.ellipsize = "end"
+    -- Capped so a long command can't squeeze the title out of the row.
+    slot.cmd_limit = wibox.container.constraint(slot.cmd, "max")
+    slot.cmd_margin = wibox.container.margin(slot.cmd_limit)
     slot.window_w = wibox.widget {
         slot.icon_place,
         slot.class,
         slot.bracket,
-        slot.title,
+        -- The title takes the space left of the command and is the one cut
+        -- short, so the command stays readable.
+        {
+            nil,
+            slot.title,
+            slot.cmd_margin,
+            layout = wibox.layout.align.horizontal,
+        },
         spacing = theme.pad,
+        fill_space = true,
         layout = wibox.layout.fixed.horizontal,
     }
     slot.margin = wibox.container.margin(nil, 0, theme.pad)
@@ -290,6 +386,10 @@ function spec.fill(slot, l, ctx)
         end
         slot.class.markup = span(class_fg, markup(c.class or "", terms, accent))
         slot.title.markup = span(fg, markup(title, terms, accent))
+        slot.cmd.markup = row.cmd and span(class_fg, markup(short(row.cmd), terms, accent)) or ""
+        -- Only leave a gap when there's a command, or titles lose that width.
+        set(slot.cmd_margin, "left", row.cmd and theme.pad * 2 or 0)
+        set(slot.cmd_limit, "width", math.floor(state.screen.workarea.width / 2 * 0.3))
         if slot.stack ~= row.stack or slot.front ~= row.front then
             slot.stack, slot.front = row.stack, row.front
             slot.bracket:emit_signal("widget::redraw_needed")

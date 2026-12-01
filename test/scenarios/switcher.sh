@@ -82,3 +82,55 @@ settle
 lua "for _, c in ipairs(client.get()) do c:emit_signal('property::icon') end return 'ok'" >/dev/null
 settle
 expect "icon changes after the switcher has been open don't error" "return 'ok'" "ok"
+
+# Terminals show what's running in their foreground, and it's searchable.
+if command -v alacritty >/dev/null; then
+    alacritty --title idle-term -e bash --norc --noprofile -i >/dev/null 2>&1 &
+    alacritty --title busy-term -e bash --norc --noprofile -i >/dev/null 2>&1 &
+    wait_until "by_name('idle-term') ~= nil and by_name('busy-term') ~= nil"
+    lua "local c = $(by_name busy-term) c:jump_to() return 'ok'" >/dev/null
+    settle 0.5
+    type_text "sleep 300"
+    key Return
+    settle 1
+    lua "$(by_name idle-term):jump_to() return 'ok'" >/dev/null
+    settle
+    lua "$S.show() return 'ok'" >/dev/null
+    settle
+    shot terminals
+    type_text "sleep"
+    settle
+    key Return
+    settle
+    expect "a terminal is found by the command running in it" "return client.focus.name" "busy-term"
+
+    # A program started directly with -e owns the terminal itself.
+    alacritty --title direct-term -e sleep 301 >/dev/null 2>&1 &
+    wait_until "by_name('direct-term') ~= nil"
+    lua "$(by_name idle-term):jump_to() return 'ok'" >/dev/null
+    settle
+    lua "$S.show() return 'ok'" >/dev/null
+    settle
+    type_text "301"
+    settle
+    shot terminals-direct
+    key Return
+    settle
+    expect "a program started with -e shows as the command" "return client.focus.name" "direct-term"
+
+    # The display cuts commands at 40 characters; search uses all of it.
+    alacritty --title long-term -e sleep 1000 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 7777 >/dev/null 2>&1 &
+    wait_until "by_name('long-term') ~= nil"
+    lua "$(by_name idle-term):jump_to() return 'ok'" >/dev/null
+    settle
+    lua "$S.show() return 'ok'" >/dev/null
+    settle
+    type_text "7777"
+    settle
+    shot terminals-long
+    key Return
+    settle
+    expect "the end of a long command is still searchable" "return client.focus.name" "long-term"
+else
+    echo "  skip  terminal checks (no alacritty)"
+fi
