@@ -9,13 +9,11 @@ Extra bindings:
 - `Mod+T` toggle on top
 - Right-click a window in the tasklist for its menu: minimize, on top, floating, move to desktop
 
-![Window menu](screenshots/window-menu.png)
-
-All extra bindings are docsumented in `Mod+S`
+All extra bindings are documented in `Mod+S`
 
 ## Window switcher
 
-`Mod+O` lists every window grouped by desktop. Type to filter, Enter to jump. Tab stacks are marked with a bar on the left, with a dot on the front tab. Terminals also show the command running in them, and you can search by it.
+`Mod+O` opens a filterable window picker that lists every window grouped by display/desktop/tab with hints for subprocess for terminals.
 
 ![Window switcher](screenshots/switcher.png)
 
@@ -34,10 +32,6 @@ Windows can be stacked into tabs to combine many windows into one virtual window
 - `Mod`+drag a tab to pull it out
 - Middle-click a tab to detach it
 
-In group mode the window under the mouse is outlined in green:
-
-![Group mode](screenshots/group-mode.png)
-
 ## Desktops
 
 Beyond the numbered tags, you can create named spillover desktops on demand. They stay out of the taglist and are reached from the `▾ N` button in the bar.
@@ -49,11 +43,6 @@ Beyond the numbered tags, you can create named spillover desktops on demand. The
 
 ![Desktop picker](screenshots/desktop-picker.png)
 
-![Creating a desktop](screenshots/desktop-picker-create.png)
-
-![Spillover dropdown](screenshots/dropdown.png)
-
-![Desktop menu](screenshots/desktop-menu.png)
 
 ## Testing
 
