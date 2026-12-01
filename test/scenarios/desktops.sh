@@ -35,3 +35,12 @@ s2:fake_remove()
 return 'ok'" "ok"
 settle
 expect "...with their windows on the remaining screen" "local c = $(by_name 'worker') return c.first_tag.name .. ' screen ' .. c.screen.index .. ' of ' .. screen.count()" "proj screen 1 of 1"
+
+# The taglist keeps the last used spillover desktop so it's easy to go back.
+SHOWN='(function() local n = {} for _, t in ipairs(screen[1].tags) do if package.loaded["leaf.desktops"].taglist_filter(t) then table.insert(n, t.name) end end return table.concat(n, " ") end)()'
+lua "$D.go('first') screen[1].tags[2]:view_only() return 'ok'" >/dev/null
+expect "the last used spillover desktop stays in the taglist" "return $SHOWN" "www dev term music float first"
+lua "$D.go('second') screen[1].tags[2]:view_only() return 'ok'" >/dev/null
+expect "using another one replaces it" "return $SHOWN" "www dev term music float second"
+lua "$D.close($D.go('second')) return 'ok'" >/dev/null
+expect "closing it leaves only the standard desktops" "return $SHOWN" "www dev term music float"

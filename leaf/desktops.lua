@@ -1,8 +1,8 @@
 -- Named spillover desktops for awesome 4.3
 --
 -- Spillover desktops are extra tags created on demand, after the standard
--- ones. The taglist only shows a spillover desktop while it's selected; the
--- rest are listed in a dropdown. Their names are saved in an X property on
+-- ones. The taglist shows only the selected or most recently used one, so
+-- it's easy to go back to; the rest are listed in a dropdown. Their names are saved in an X property on
 -- the root window, along with each one's layout, so they survive
 -- `awesome.restart()`.
 --
@@ -23,6 +23,7 @@ awesome.register_xproperty(XPROP, "string")
 local is_spillover = setmetatable({}, { __mode = "k" })
 local config = {}
 local more_widgets = {}
+local last_used
 
 local function primary()
     return screen.primary or screen[1]
@@ -130,6 +131,7 @@ function desktops.close(t)
     local was_selected = t.selected
     if t:delete(fallback, true) then
         is_spillover[t] = nil
+        if last_used == t then last_used = nil end
         if was_selected then
             fallback:view_only()
         end
@@ -138,9 +140,10 @@ function desktops.close(t)
     end
 end
 
--- Taglist filter: standard desktops, plus a spillover desktop while selected.
+-- Taglist filter: standard desktops, plus the selected or last used
+-- spillover desktop.
 function desktops.taglist_filter(t)
-    return not is_spillover[t] or t.selected
+    return not is_spillover[t] or t.selected or t == last_used
 end
 
 -- All desktops, standard and spillover, in taglist order.
@@ -233,6 +236,12 @@ function desktops.setup(opts)
         end
     end
     update_more()
+
+    -- Selecting a tag already redraws the taglist, so this needs no update of
+    -- its own.
+    tag.connect_signal("property::selected", function(t)
+        if t.selected and is_spillover[t] then last_used = t end
+    end)
 
     tag.connect_signal("property::layout", function(t)
         if is_spillover[t] then save() end
