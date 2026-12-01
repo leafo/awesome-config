@@ -110,7 +110,14 @@ function picker.new(spec)
         ui = { slots = {} }
         ui.prompt_box = wibox.widget.textbox()
         ui.list = wibox.layout.fixed.vertical()
-        ui.list_area = wibox.container.margin(ui.list, 0, 0, theme.pad / 2, theme.pad)
+        -- Widget sizes are cached by the exact space offered, so rows must be
+        -- offered the same size on every pass or each one is measured again:
+        -- awful.popup first fits everything at 9999x9999, and a fractional
+        -- margin offers 841.5 one time and 841 the next. Exact constraints on
+        -- the frame width and list height, and whole-pixel margins, keep the
+        -- offer fixed.
+        ui.list_box = wibox.container.constraint(ui.list, "exact")
+        ui.list_area = wibox.container.margin(ui.list_box, 0, 0, math.floor(theme.pad / 2), theme.pad)
         ui.list_area:buttons(gears.table.join(
             awful.button({}, 4, function() ui.move(-1) end),
             awful.button({}, 5, function() ui.move(1) end)
@@ -127,6 +134,7 @@ function picker.new(spec)
                 ui.list_area,
                 layout = wibox.layout.fixed.vertical,
             },
+            strategy = "exact",
             widget = wibox.container.constraint,
         }
         ui.popup = awful.popup {
@@ -164,7 +172,7 @@ function picker.new(spec)
 
         if not ui then build_ui(s, theme) end
         local popup, list, slots = ui.popup, ui.list, ui.slots
-        ui.frame.forced_width = math.floor(s.workarea.width / 2)
+        ui.frame.width = math.floor(s.workarea.width / 2)
         popup.screen = s
 
         local lines, selected, scroll = {}, nil, 0
@@ -312,7 +320,7 @@ function picker.new(spec)
             -- The list keeps its opening height so filtering doesn't resize
             -- and re-center the popup under the cursor; later lines scroll.
             max_lines = math.max(1, math.min(#lines, max_lines))
-            list.forced_height = max_lines * row_h
+            ui.list_box.height = max_lines * row_h
             render()
             awful.placement.centered(popup, { parent = s })
             popup.visible = true
