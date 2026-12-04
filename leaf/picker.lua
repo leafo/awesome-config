@@ -117,7 +117,7 @@ local pango_font_name
 local pango_font_normal, pango_font_bold
 local pango_is_bold = false
 local pango_has_attrs = false
-local pango_line_h = {}
+local pango_metrics = {}
 local pango_cr_ready = false
 
 local function set_plain_text(str)
@@ -128,7 +128,8 @@ local function set_plain_text(str)
     end
 end
 
--- Points the layout at the theme font for `dpi`; returns the line height.
+-- Points the layout at the theme font for `dpi`; returns the height and
+-- baseline of a line set in that font alone.
 local function ensure_pango(dpi, bold)
     local fname = beautiful.font
     if pango_font_name ~= fname then
@@ -137,14 +138,14 @@ local function ensure_pango(dpi, bold)
         pango_font_bold = pango_font_normal:copy()
         pango_font_bold:set_weight("BOLD")
         pango_is_bold = nil
-        pango_line_h = {}
+        pango_metrics = {}
         pango_cr_ready = false
     end
     if pango_dpi ~= dpi then
         pango_dpi = dpi
         pango_ctx:set_resolution(dpi)
         pango_layout:context_changed()
-        pango_line_h = {}
+        pango_metrics = {}
         pango_cr_ready = false
     end
     bold = not not bold
@@ -152,15 +153,15 @@ local function ensure_pango(dpi, bold)
         pango_is_bold = bold
         pango_layout:set_font_description(bold and pango_font_bold or pango_font_normal)
     end
-    local lh = pango_line_h[bold]
-    if not lh then
+    local m = pango_metrics[bold]
+    if not m then
         pango_layout.width = -1
         set_plain_text("Ag")
         local _, logical = pango_layout:get_pixel_extents()
-        lh = logical.height
-        pango_line_h[bold] = lh
+        m = { logical.height, pango_layout:get_baseline() / Pango.SCALE }
+        pango_metrics[bold] = m
     end
-    return lh
+    return m[1], m[2]
 end
 
 local text_helper = {}
@@ -184,7 +185,7 @@ local no_opts = {}
 function text_helper.draw(cr, dpi, str, x, row_h, max_w, col, opts)
     if not str or str == "" or max_w <= 0 then return 0 end
     opts = opts or no_opts
-    local lh = ensure_pango(dpi, opts.bold)
+    local lh, baseline = ensure_pango(dpi, opts.bold)
     pango_layout.width = math.floor(max_w * Pango.SCALE)
     local terms = opts.terms
     local markup = terms and #terms > 0 and highlighted(str, terms, opts.accent, opts.lower)
@@ -203,7 +204,10 @@ function text_helper.draw(cr, dpi, str, x, row_h, max_w, col, opts)
     end
     local _, logical = pango_layout:get_pixel_extents()
     cr:set_source(gears.color(col))
-    cr:move_to(opts.right and x - logical.width or x, (row_h - lh) / 2)
+    -- A glyph from a taller fallback font grows the line and lowers its
+    -- baseline; keep the baseline where the theme font alone would put it.
+    local y = (row_h - lh) / 2 + baseline - pango_layout:get_baseline() / Pango.SCALE
+    cr:move_to(opts.right and x - logical.width or x, y)
     cr:show_layout(pango_layout)
     return logical.width
 end
