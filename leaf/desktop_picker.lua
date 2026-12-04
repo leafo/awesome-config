@@ -3,19 +3,18 @@
 -- create it.
 
 local gears = require("gears")
-local wibox = require("wibox")
 local beautiful = require("beautiful")
 local desktops = require("leaf.desktops")
 local picker = require("leaf.picker")
 
-local markup, span = picker.markup, picker.span
+local text = picker.text
 
 local function trimmed(query)
     return query:match("^%s*(.-)%s*$")
 end
 
 local function quoted(name)
-    return "“" .. gears.string.xml_escape(name) .. "”"
+    return "“" .. name .. "”"
 end
 
 local function count_label(t)
@@ -43,7 +42,7 @@ local function new_spec(mode)
         -- and Pango rejects the whole prompt markup.
         local cut = utf8.offset(title, 41)
         if cut and cut <= #title then title = title:sub(1, cut - 1) .. "…" end
-        return "Move " .. quoted(title) .. " to: "
+        return "Move “" .. gears.string.xml_escape(title) .. "” to: "
     end
 
     -- Matching desktops keyed by tag, then a "close" row for the current
@@ -89,56 +88,36 @@ local function new_spec(mode)
         return first or close or ("create:" .. name)
     end
 
-    function spec.new_slot(theme)
-        local slot = {}
-        slot.mark = wibox.widget.textbox()
-        slot.mark.forced_width = theme.row_h / 2
-        slot.name = wibox.widget.textbox()
-        slot.name.ellipsize = "end"
-        slot.layout = wibox.widget.textbox()
-        slot.count = wibox.widget.textbox()
-        slot.widget = wibox.widget {
-            {
-                {
-                    slot.mark,
-                    slot.name,
-                    layout = wibox.layout.fixed.horizontal,
-                },
-                nil,
-                {
-                    slot.layout,
-                    slot.count,
-                    spacing = theme.pad * 2,
-                    layout = wibox.layout.fixed.horizontal,
-                },
-                layout = wibox.layout.align.horizontal,
-            },
-            left = theme.pad,
-            right = theme.pad,
-            widget = wibox.container.margin,
-        }
-        return slot
-    end
-
-    function spec.fill(slot, l, ctx)
+    function spec.draw_row(cr, l, ctx, w, h, dpi)
         local theme = ctx.theme
+        local pad = theme.pad
+        local mark_w = math.floor(theme.row_h / 2)
         local fg = ctx.selected and beautiful.fg_focus or beautiful.fg_normal
         local dim = ctx.selected and beautiful.fg_focus or theme.dim
+        local name_x = pad + mark_w
+        local right = w - pad
         if l.kind == "desktop" then
             local t = l.tag
-            slot.mark.markup = t.selected and span(theme.accent, "•") or ""
-            slot.name.markup = span(fg, markup(t.name, ctx.terms, theme.accent))
-            slot.layout.markup = span(dim,
-                gears.string.xml_escape(t.layout and t.layout.name or ""))
-            slot.count.markup = span(dim, count_label(t))
+            if t.selected then
+                text.draw(cr, dpi, "•", pad, h, mark_w, theme.accent)
+            end
+            local cw = text.draw(cr, dpi, count_label(t), right, h, right - name_x, dim, { right = true })
+            local layout_name = t.layout and t.layout.name or ""
+            local layout_right = right - cw - (cw > 0 and pad * 2 or 0)
+            local lw = 0
+            if layout_name ~= "" and layout_right > name_x then
+                lw = text.draw(cr, dpi, layout_name, layout_right, h, layout_right - name_x, dim,
+                    { right = true })
+            end
+            local right_used = cw + (lw > 0 and (lw + (cw > 0 and pad * 2 or 0)) or 0)
+            local name_w = right - name_x - (right_used > 0 and (right_used + pad) or 0)
+            text.draw(cr, dpi, t.name, name_x, h, name_w, fg,
+                { terms = ctx.terms, accent = theme.accent })
         else
-            slot.mark.markup = ""
             local label = l.kind == "create"
                 and ("+ create " .. quoted(l.name))
                 or ("✕ close " .. quoted(l.tag.name))
-            slot.name.markup = span(fg, label)
-            slot.layout.markup = ""
-            slot.count.markup = ""
+            text.draw(cr, dpi, label, name_x, h, right - name_x, fg)
         end
     end
 

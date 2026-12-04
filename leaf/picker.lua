@@ -2,21 +2,28 @@
 -- pickers: a prompt, a scrolling list of rows, keyboard and mouse picking.
 --
 -- A picker is made from a spec:
---   prompt(state)          prompt markup
---   open(state)            per-open setup; return false to not open
---   lines(state)           rows to show for state.query; a row with a `key`
---                          is selectable, others are headings
---   initial(state, lines)  key to select after the query changes
---   new_slot(theme)        widgets for one row: { widget = ... }
---   fill(slot, line, ctx)  show `line` in `slot`; ctx.selected, ctx.terms
---   pick(key, state)       run after the popup has closed
---   live                   client signals that should refresh the list
+--   prompt(state)           prompt markup
+--   open(state)             per-open setup; return false to not open
+--   live                    client signals that should refresh the list
+--   on_live(state, sig, c)  optional; called as each live signal arrives
+--   lines(state)            rows to show for state.query; a row with a `key`
+--                           is selectable, others are headings. A row is
+--                           redrawn when its table or its `_gen` changes.
+--   initial(state, lines)   key to select after the query changes
+--   draw_row(cr, line, ctx, w, h, dpi)
+--                           paint one row over its background with
+--                           picker.text; ctx.selected, ctx.terms, ctx.theme,
+--                           ctx.state
+--   pick(key, state)        run after the popup has closed
 -- Only one picker is open at a time.
 
 local awful = require("awful")
 local gears = require("gears")
 local wibox = require("wibox")
 local beautiful = require("beautiful")
+local lgi = require("lgi")
+local Pango = lgi.Pango
+local PangoCairo = lgi.PangoCairo
 local focus_border = require("leaf.focus_border")
 
 local picker = {}
@@ -36,18 +43,29 @@ function picker.terms_of(query)
     return terms
 end
 
-function picker.matches(text, terms)
-    text = text:lower()
-    for _, term in ipairs(terms) do
-        if not text:find(term, 1, true) then return false end
+local function terms_equal(a, b)
+    if #a ~= #b then return false end
+    for i = 1, #a do
+        if a[i] ~= b[i] then return false end
     end
     return true
 end
 
--- Byte ranges of each term's occurrences in `text`, overlaps merged.
-local function find_ranges(text, terms)
+function picker.matches_lower(lower, terms)
+    for i = 1, #terms do
+        if not lower:find(terms[i], 1, true) then return false end
+    end
+    return true
+end
+
+function picker.matches(text, terms)
+    return picker.matches_lower(text:lower(), terms)
+end
+
+-- Byte ranges of each term's occurrences in `lower`, overlaps merged; nil
+-- when nothing matches.
+local function find_ranges(lower, terms)
     local ranges = {}
-    local lower = text:lower()
     for _, term in ipairs(terms) do
         local from = 1
         while true do
@@ -57,6 +75,7 @@ local function find_ranges(text, terms)
             from = b + 1
         end
     end
+    if #ranges == 0 then return end
     table.sort(ranges, function(x, y) return x[1] < y[1] end)
     local merged = {}
     for _, r in ipairs(ranges) do
@@ -70,10 +89,13 @@ local function find_ranges(text, terms)
     return merged
 end
 
--- Escaped `text` with the parts matching `terms` underlined in `color`.
-function picker.markup(text, terms, color)
+-- Markup of `text` with the parts matching `terms` underlined in `color`, or
+-- nil when nothing matches.
+local function highlighted(text, terms, color, lower)
+    local ranges = find_ranges(lower or text:lower(), terms)
+    if not ranges then return end
     local out, pos = {}, 1
-    for _, r in ipairs(find_ranges(text, terms)) do
+    for _, r in ipairs(ranges) do
         table.insert(out, gears.string.xml_escape(text:sub(pos, r[1] - 1)))
         table.insert(out, '<span underline="single" underline_color="'
             .. color .. '">'
@@ -84,21 +106,153 @@ function picker.markup(text, terms, color)
     return table.concat(out)
 end
 
-function picker.span(color, text)
-    return '<span foreground="' .. color .. '">' .. text .. "</span>"
+-- Rows are drawn with one shared layout instead of a textbox per field.
+local pango_ctx = PangoCairo.font_map_get_default():create_context()
+local pango_layout = Pango.Layout.new(pango_ctx)
+pango_layout:set_ellipsize("END")
+pango_layout:set_wrap("WORD_CHAR")
+
+local pango_dpi = -1
+local pango_font_name
+local pango_font_normal, pango_font_bold
+local pango_is_bold = false
+local pango_has_attrs = false
+local pango_line_h = {}
+local pango_cr_ready = false
+
+local function set_plain_text(str)
+    pango_layout.text = str
+    if pango_has_attrs then
+        pango_layout.attributes = nil
+        pango_has_attrs = false
+    end
 end
 
--- Assign only when different; widget setters redraw even on equal values.
-function picker.set(obj, key, value)
-    if obj[key] ~= value then obj[key] = value end
+-- Points the layout at the theme font for `dpi`; returns the line height.
+local function ensure_pango(dpi, bold)
+    local fname = beautiful.font
+    if pango_font_name ~= fname then
+        pango_font_name = fname
+        pango_font_normal = beautiful.get_font(fname)
+        pango_font_bold = pango_font_normal:copy()
+        pango_font_bold:set_weight("BOLD")
+        pango_is_bold = nil
+        pango_line_h = {}
+        pango_cr_ready = false
+    end
+    if pango_dpi ~= dpi then
+        pango_dpi = dpi
+        pango_ctx:set_resolution(dpi)
+        pango_layout:context_changed()
+        pango_line_h = {}
+        pango_cr_ready = false
+    end
+    bold = not not bold
+    if pango_is_bold ~= bold then
+        pango_is_bold = bold
+        pango_layout:set_font_description(bold and pango_font_bold or pango_font_normal)
+    end
+    local lh = pango_line_h[bold]
+    if not lh then
+        pango_layout.width = -1
+        set_plain_text("Ag")
+        local _, logical = pango_layout:get_pixel_extents()
+        lh = logical.height
+        pango_line_h[bold] = lh
+    end
+    return lh
+end
+
+local text_helper = {}
+
+function text_helper.measure(dpi, str, bold)
+    ensure_pango(dpi, bold)
+    pango_layout.width = -1
+    set_plain_text(str)
+    local _, logical = pango_layout:get_pixel_extents()
+    return logical.width, logical.height
+end
+
+local no_opts = {}
+
+-- Draws `str` on one line, ellipsized to `max_w` and vertically centered in
+-- `row_h`; returns its width. opts:
+--   terms, accent  underline the parts matching `terms` in `accent`
+--   lower          `str` lowercased, when the caller already has it
+--   bold
+--   right          end the text at `x` instead of starting it there
+function text_helper.draw(cr, dpi, str, x, row_h, max_w, col, opts)
+    if not str or str == "" or max_w <= 0 then return 0 end
+    opts = opts or no_opts
+    local lh = ensure_pango(dpi, opts.bold)
+    pango_layout.width = math.floor(max_w * Pango.SCALE)
+    local terms = opts.terms
+    local markup = terms and #terms > 0 and highlighted(str, terms, opts.accent, opts.lower)
+    local attr, parsed
+    if markup then attr, parsed = Pango.parse_markup(markup, -1, 0) end
+    if attr then
+        pango_layout.text = parsed
+        pango_layout.attributes = attr
+        pango_has_attrs = true
+    else
+        set_plain_text(str)
+    end
+    if not pango_cr_ready then
+        cr:update_layout(pango_layout)
+        pango_cr_ready = true
+    end
+    local _, logical = pango_layout:get_pixel_extents()
+    cr:set_source(gears.color(col))
+    cr:move_to(opts.right and x - logical.width or x, (row_h - lh) / 2)
+    cr:show_layout(pango_layout)
+    return logical.width
+end
+
+picker.text = text_helper
+
+-- Signals a busy window can emit many times a second.
+local property_signals = {
+    ["property::name"] = true,
+    ["property::minimized"] = true,
+}
+
+-- Flat vertical list of fixed-height row widgets. Never fits its children, so
+-- row redraws never trigger hierarchy relayouts.
+local function make_row_list(slots)
+    local w = wibox.widget.base.make_widget(nil, "picker.row_list")
+    w._slots = slots
+    w._count = 0
+    w._row_h = 20
+
+    function w:fit(_, width, height)
+        return width, math.min(height, self._count * self._row_h)
+    end
+
+    function w:layout(_, width, _)
+        local res = {}
+        local rh = self._row_h
+        for i = 1, self._count do
+            res[i] = wibox.widget.base.place_widget_at(self._slots[i].widget, 0, (i - 1) * rh, width, rh)
+        end
+        return res
+    end
+
+    function w:set_rows(count, row_h)
+        if self._count ~= count or self._row_h ~= row_h then
+            self._count = count
+            self._row_h = row_h
+            self:emit_signal("widget::layout_changed")
+        end
+    end
+
+    return w
 end
 
 function picker.new(spec)
     local self = {}
 
-    -- The popup, its widgets and the row slots are built on first use and
-    -- kept for later opens: creating and first-painting a new popup was most
-    -- of the cost of opening.
+    -- The popup, its prompt and its flat row widgets are built on first use
+    -- and kept for later opens.
     local ui
     local open = false
 
@@ -106,41 +260,93 @@ function picker.new(spec)
         return open
     end
 
+    local function new_slot()
+        local slot = {}
+        local widget = wibox.widget.base.make_widget(nil, "picker.row")
+        function widget:fit(_, width, height)
+            return width, height
+        end
+        function widget:draw(context, cr, width, height)
+            local line = slot._line
+            if not line then return end
+            if slot._ctx.selected then
+                cr:set_source(gears.color(beautiful.bg_focus))
+                cr:rectangle(0, 0, width, height)
+                cr:fill()
+            end
+            spec.draw_row(cr, line, slot._ctx, width, height, context.dpi)
+        end
+        slot.widget = widget
+        return slot
+    end
+
     local function build_ui(s, theme)
         ui = { slots = {} }
-        ui.prompt_box = wibox.widget.textbox()
-        ui.list = wibox.layout.fixed.vertical()
-        -- Widget sizes are cached by the exact space offered, so rows must be
-        -- offered the same size on every pass or each one is measured again:
-        -- awful.popup first fits everything at 9999x9999, and a fractional
-        -- margin offers 841.5 one time and 841 the next. Exact constraints on
-        -- the frame width and list height, and whole-pixel margins, keep the
-        -- offer fixed.
-        ui.list_box = wibox.container.constraint(ui.list, "exact")
-        ui.list_area = wibox.container.margin(ui.list_box, 0, 0, math.floor(theme.pad / 2), theme.pad)
+
+        -- awful.prompt calls set_font and set_markup on every keystroke, and
+        -- both ask for a relayout of the whole popup. The prompt's box is
+        -- fixed while open, so repeated fonts are skipped and a new markup
+        -- only redraws. set_markup_silently mirrors wibox.widget.textbox's,
+        -- minus its widget::layout_changed.
+        local prompt_box = wibox.widget.textbox()
+        local orig_set_font = prompt_box.set_font
+        local orig_set_markup_silently = prompt_box.set_markup_silently
+        local applied_font
+        function prompt_box:set_font(font)
+            if font == applied_font then return end
+            applied_font = font
+            return orig_set_font(self, font)
+        end
+        function prompt_box:set_markup_silently(text)
+            if not ui.prompt_locked then
+                return orig_set_markup_silently(self, text)
+            end
+            if self._private.markup == text then
+                return true
+            end
+            local attr, parsed = Pango.parse_markup(text, -1, 0)
+            if not attr then
+                return false, parsed.message or tostring(parsed)
+            end
+            self._private.markup = text
+            self._private.layout.text = parsed
+            self._private.layout.attributes = attr
+            self:emit_signal("widget::redraw_needed")
+            return true
+        end
+        ui.prompt_box = prompt_box
+
+        ui.list = make_row_list(ui.slots)
+        ui.list:connect_signal("button::press", function(_, _, ly, button)
+            if button == 1 then
+                local idx = math.floor(ly / ui.list._row_h) + 1
+                local slot = ui.slots[idx]
+                if slot and slot.key ~= nil then ui.pick(slot.key) end
+            end
+        end)
+
+        ui.list_area = wibox.container.margin(ui.list, 0, 0, math.floor(theme.pad / 2), theme.pad)
         ui.list_area:buttons(gears.table.join(
             awful.button({}, 4, function() ui.move(-1) end),
             awful.button({}, 5, function() ui.move(1) end)
         ))
-        ui.frame = wibox.widget {
-            {
-                { ui.prompt_box, margins = theme.pad, widget = wibox.container.margin },
-                {
-                    orientation = "horizontal",
-                    forced_height = 1,
-                    color = theme.dim,
-                    widget = wibox.widget.separator,
-                },
-                ui.list_area,
-                layout = wibox.layout.fixed.vertical,
-            },
-            strategy = "exact",
-            widget = wibox.container.constraint,
+
+        ui.prompt_margin = wibox.container.margin(ui.prompt_box, theme.pad, theme.pad, theme.pad, theme.pad)
+        ui.sep = wibox.widget {
+            orientation = "horizontal",
+            forced_height = 1,
+            color = theme.dim,
+            widget = wibox.widget.separator,
         }
-        ui.popup = awful.popup {
+        ui.frame = wibox.widget {
+            ui.prompt_margin,
+            ui.sep,
+            ui.list_area,
+            layout = wibox.layout.fixed.vertical,
+        }
+        ui.popup = wibox {
             widget = ui.frame,
             screen = s,
-            placement = awful.placement.centered,
             ontop = true,
             visible = false,
             bg = beautiful.menu_bg_normal or beautiful.bg_normal,
@@ -171,8 +377,7 @@ function picker.new(spec)
         if spec.open and spec.open(state) == false then return end
 
         if not ui then build_ui(s, theme) end
-        local popup, list, slots = ui.popup, ui.list, ui.slots
-        ui.frame.width = math.floor(s.workarea.width / 2)
+        local popup, slots = ui.popup, ui.slots
         popup.screen = s
 
         local lines, selected, scroll = {}, nil, 0
@@ -190,19 +395,6 @@ function picker.new(spec)
             end
         end
 
-        -- Rows are a pool of slots refilled in place. Widget setters skip
-        -- unchanged values, so an arrow move only redraws the two rows whose
-        -- highlight changed.
-        local function new_slot()
-            local slot = spec.new_slot(theme)
-            slot.bg = wibox.container.background(slot.widget)
-            slot.bg.forced_height = row_h
-            slot.bg:buttons(awful.button({}, 1, function()
-                if slot.key ~= nil then ui.pick(slot.key) end
-            end))
-            return slot
-        end
-
         local function render()
             local sel = index_of_selected() or 1
             if sel <= scroll then scroll = math.max(0, sel - 2) end
@@ -212,36 +404,49 @@ function picker.new(spec)
             for i = scroll + 1, math.min(#lines, scroll + max_lines) do
                 n = n + 1
                 local slot = slots[n]
-                if not slot then
-                    slot = new_slot()
-                    slots[n] = slot
-                    list:add(slot.bg)
-                end
-                picker.set(slot.bg, "visible", true)
                 local line = lines[i]
                 local is_sel = line.key ~= nil and line.key == selected
+                local gen = line._gen or 0
                 slot.key = line.key
-                spec.fill(slot, line, {
-                    selected = is_sel,
-                    terms = state.terms,
-                    theme = theme,
-                    state = state,
-                })
-                -- background's getter returns a pattern, not the color
-                -- string, so track what was applied instead of comparing.
-                local bg = is_sel and beautiful.bg_focus or nil
-                if slot.applied_bg ~= bg then
-                    slot.applied_bg = bg
-                    slot.bg.bg = bg
+                if slot._line ~= line
+                    or slot._selected ~= is_sel
+                    or slot._terms ~= state.terms
+                    or slot._state ~= state
+                    or slot._gen ~= gen
+                then
+                    slot._line = line
+                    slot._selected = is_sel
+                    slot._terms = state.terms
+                    slot._state = state
+                    slot._gen = gen
+                    local ctx = slot._ctx
+                    if not ctx then
+                        ctx = {}
+                        slot._ctx = ctx
+                    end
+                    ctx.selected = is_sel
+                    ctx.terms = state.terms
+                    ctx.theme = theme
+                    ctx.state = state
+                    slot.widget:emit_signal("widget::redraw_needed")
                 end
             end
-            for j = n + 1, #slots do
-                picker.set(slots[j].bg, "visible", false)
+            for j = n + 1, max_lines do
+                local slot = slots[j]
+                if slot and slot._line ~= nil then
+                    slot._line = nil
+                    slot._selected = nil
+                    slot.key = nil
+                    slot.widget:emit_signal("widget::redraw_needed")
+                end
             end
         end
 
-        local function refresh(keep_selection)
-            state.terms = picker.terms_of(state.query)
+        local function refresh(keep_selection, skip_render)
+            local new_terms = picker.terms_of(state.query)
+            if not terms_equal(new_terms, state.terms) then
+                state.terms = new_terms
+            end
             lines = spec.lines(state)
             if not keep_selection then scroll = 0 end
             scroll = math.max(0, math.min(scroll, #lines - max_lines))
@@ -249,8 +454,10 @@ function picker.new(spec)
                 selected = spec.initial and spec.initial(state, lines)
                 if not index_of_selected() then selected = first_key() end
             end
-            render()
+            if not skip_render then render() end
         end
+
+        local closed = false
 
         local function move(step)
             local keys, cur = {}, 1
@@ -265,19 +472,45 @@ function picker.new(spec)
             render()
         end
 
-        -- Deferred so an unmanaged window is already gone from client.get(),
-        -- and coalesced so a burst of title changes rebuilds once.
-        local closed, pending = false, false
-        local function live()
-            if pending then return end
-            pending = true
-            gears.timer.delayed_call(function()
-                pending = false
-                if not closed then refresh(true) end
-            end)
+        -- Deferred so an unmanaged window is already gone from client.get().
+        -- Property bursts, such as a terminal animating its title, are
+        -- throttled so they can't starve typing.
+        local live_pending = false
+        local prop_timer = nil
+        local function do_live_refresh()
+            live_pending = false
+            if prop_timer then
+                prop_timer:stop()
+                prop_timer = nil
+            end
+            if not closed then
+                refresh(true)
+            end
         end
+
+        local function schedule_live(sig)
+            if closed or live_pending then return end
+            if property_signals[sig] then
+                if prop_timer then return end
+                prop_timer = gears.timer.start_new(0.1, function()
+                    prop_timer = nil
+                    if not closed then do_live_refresh() end
+                    return false
+                end)
+            else
+                live_pending = true
+                gears.timer.delayed_call(do_live_refresh)
+            end
+        end
+
+        local live_handlers = {}
         for _, sig in ipairs(spec.live or {}) do
-            client.connect_signal(sig, live)
+            local fn = function(c)
+                if spec.on_live then spec.on_live(state, sig, c) end
+                schedule_live(sig)
+            end
+            live_handlers[sig] = fn
+            client.connect_signal(sig, fn)
         end
 
         -- awful.prompt keeps its keygrabber private, so catch it as the
@@ -288,10 +521,15 @@ function picker.new(spec)
             closed = true
             open = false
             close_active = nil
+            ui.prompt_locked = false
+            if prop_timer then
+                prop_timer:stop()
+                prop_timer = nil
+            end
             -- stop(nil) would stop whichever grabber is on top, not ours.
             if grabber then awful.keygrabber.stop(grabber) end
-            for _, sig in ipairs(spec.live or {}) do
-                client.disconnect_signal(sig, live)
+            for sig, fn in pairs(live_handlers) do
+                client.disconnect_signal(sig, fn)
             end
             popup.visible = false
             focus_border.release(popup)
@@ -316,13 +554,31 @@ function picker.new(spec)
         local run = awful.keygrabber.run
         local ok, err = pcall(function()
             focus_border.grab(popup)
-            refresh(false)
+            local prompt_markup = spec.prompt(state)
+            ui.prompt_locked = false
+            ui.prompt_box:set_font(beautiful.font)
+            ui.prompt_box:set_markup(prompt_markup .. " ")
+            local _, prompt_h = ui.prompt_box:get_preferred_size(s)
+            prompt_h = math.max(1, math.ceil(prompt_h))
+            if ui.prompt_box.forced_height ~= prompt_h then
+                ui.prompt_box.forced_height = prompt_h
+            end
+
+            refresh(false, true)
             -- The list keeps its opening height so filtering doesn't resize
             -- and re-center the popup under the cursor; later lines scroll.
             max_lines = math.max(1, math.min(#lines, max_lines))
-            ui.list_box.height = max_lines * row_h
+            for i = 1, max_lines do
+                if not slots[i] then slots[i] = new_slot() end
+            end
+            ui.list:set_rows(max_lines, row_h)
             render()
+
+            local popup_w = math.floor(s.workarea.width / 2)
+            local _, popup_h = ui.frame:fit({ dpi = s.dpi, screen = s }, popup_w, 9999)
+            popup:geometry({ width = popup_w, height = popup_h })
             awful.placement.centered(popup, { parent = s })
+            ui.prompt_locked = true
             popup.visible = true
 
             awful.keygrabber.run = function(g)
@@ -330,7 +586,7 @@ function picker.new(spec)
                 return run(g)
             end
             awful.prompt.run {
-                prompt = spec.prompt(state),
+                prompt = prompt_markup,
                 textbox = ui.prompt_box,
                 changed_callback = function(cmd)
                     if cmd ~= state.query then
