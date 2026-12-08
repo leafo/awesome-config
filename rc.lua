@@ -533,6 +533,12 @@ local globalkeys = gears.table.join(
         group = "tag"
     }),
 
+    -- the key after the standard desktops' number keys (super+6)
+    awful.key({ modkey }, "#" .. #layout_pairs + 10, desktops.go_visible, {
+        description = "view visible spillover desktop",
+        group = "tag"
+    }),
+
     -- Prompt
     awful.key({ modkey }, "r", function ()
         awful.spawn("dmenu_run -i -p 'Run command:' " .. dmenu_colors())

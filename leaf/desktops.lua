@@ -129,9 +129,13 @@ function desktops.close(t)
     end
     fallback = fallback or t.screen.tags[1]
     local was_selected = t.selected
+    local prev_last_used = last_used
     if t:delete(fallback, true) then
         is_spillover[t] = nil
-        if last_used == t then last_used = nil end
+        -- Deleting a selected tag restores the screen's tag history, which
+        -- can select another spillover desktop for a moment and make it
+        -- last_used.
+        last_used = prev_last_used ~= t and prev_last_used or nil
         if was_selected then
             fallback:view_only()
         end
@@ -172,6 +176,14 @@ function desktops.current_spillover(s)
     local t = (s or home()).selected_tag
     if t and is_spillover[t] then
         return t
+    end
+end
+
+-- Go to the spillover desktop shown in the taglist, if there is one.
+function desktops.go_visible()
+    local t = last_used
+    if t and t.activated and is_spillover[t] then
+        show(t)
     end
 end
 
