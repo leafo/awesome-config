@@ -4,6 +4,7 @@ Extra bindings:
 
 - `Mod+R` dmenu run
 - `Mod+O` jump to window by name
+- `Mod+Shift+O` the same, listing only the current desktop
 - `Mod+Up` / `Mod+Down` volume
 - `Mod+D` move window under mouse
 - `Mod+T` toggle on top

@@ -1,6 +1,7 @@
 -- Window switcher: lists every window grouped the way they're arranged
 -- (screen, then desktop in taglist order, then windows in layout order, tab
 -- stacks kept together). Typing filters it; Enter jumps.
+-- show({ current = true }) lists only the focused screen's current desktop.
 
 local gears = require("gears")
 local beautiful = require("beautiful")
@@ -234,9 +235,11 @@ end
 
 -- Every non-empty desktop as { screen, tag, windows }, in screen and taglist
 -- order. Windows that fit under no desktop, such as untagged ones, go in a
--- last group so every window stays reachable.
+-- last group so every window stays reachable. With state.only_tag, just that
+-- desktop.
 local function collect(state)
     local groups, placed = {}, {}
+    local only = state.only_tag
     state.row_by_client = {}
     for s in screen do
         local by_tag = {}
@@ -256,7 +259,7 @@ local function collect(state)
         local s_line = { kind = "screen", label = screen_name(s):upper() }
         for _, t in ipairs(s.tags) do
             local bucket = by_tag[t]
-            if bucket then
+            if bucket and (not only or t == only) then
                 local rows = desktop_windows(state, t, bucket)
                 if #rows > 0 then
                     local g = {
@@ -275,6 +278,7 @@ local function collect(state)
             end
         end
     end
+    if only then return groups end
     local other = { name = "other" }
     local rows = {}
     for _, c in ipairs(client.get()) do
@@ -349,8 +353,9 @@ local spec = {
     },
 }
 
-function spec.prompt()
-    return "Window: "
+function spec.prompt(state)
+    if not state.only_tag then return "Window: " end
+    return "Window on " .. gears.string.xml_escape(state.only_tag.name) .. ": "
 end
 
 function spec.open(state)
@@ -360,7 +365,11 @@ function spec.open(state)
     state.dirty = {}
     state.class_w = 0
     state.cmd_max_w = math.floor(s.workarea.width / 2 * 0.3)
-    for _, c in ipairs(client.get()) do
+    local only = state.args.current and s.selected_tag or nil
+    state.only_tag = only
+    -- One desktop needs no screen heading above it.
+    if only then state.multi = false end
+    for _, c in ipairs(only and only:clients() or client.get()) do
         local class = c.class or ""
         local key = dpi .. ":" .. class
         local w = class_widths[key]

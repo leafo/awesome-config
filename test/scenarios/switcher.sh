@@ -45,6 +45,25 @@ key Escape
 settle
 expect "Escape closes without jumping" "return tostring($OPEN) .. ' ' .. client.focus.name" "false gamma shell"
 
+# Mod+Shift+o lists only the current desktop.
+lua "$S.show({ current = true }) return 'ok'" >/dev/null
+settle
+shot current_desktop
+type_text "alpha"
+settle
+key Return
+settle
+expect "current-desktop mode leaves out other desktops" "return tostring($OPEN) .. ' ' .. client.focus.name" "false gamma shell"
+lua "$S.show({ current = true }) return 'ok'" >/dev/null
+settle
+type_text "beta"
+settle
+key Return
+settle
+expect "current-desktop mode picks a window on this desktop" "return client.focus.name" "beta notes"
+lua "$(by_name 'gamma shell'):jump_to() return 'ok'" >/dev/null
+settle
+
 lua "$S.show() return 'ok'" >/dev/null
 settle
 lua "$(by_name 'alpha web'):kill() return 'ok'" >/dev/null
@@ -75,6 +94,17 @@ lua "$S.show() return 'ok'" >/dev/null
 settle
 expect "opens normally after an error" "return tostring($OPEN)" "true"
 key Escape
+settle
+
+lua "screen[1].tags[1]:view_only() return 'ok'" >/dev/null
+settle
+lua "$S.show({ current = true }) return 'ok'" >/dev/null
+settle
+expect "current-desktop mode opens on an empty desktop" "return tostring($OPEN)" "true"
+key Return
+settle
+expect "and Enter there just closes it" "return tostring($OPEN) .. ' ' .. tostring(keygrabber.isrunning())" "false false"
+lua "$(by_name 'gamma shell'):jump_to() return 'ok'" >/dev/null
 settle
 
 # awesome 4.3's clienticon handler errors if any icon widget has no client;

@@ -554,6 +554,13 @@ local globalkeys = gears.table.join(
         group = "client"
     }),
 
+    awful.key({ modkey, "Shift" }, "o", function ()
+        switcher.show({ current = true })
+    end, {
+        description = "go to window by name on this desktop",
+        group = "client"
+    }),
+
     awful.key({ modkey }, "x", function ()
         awful.prompt.run {
             prompt       = "Run Lua code: ",
